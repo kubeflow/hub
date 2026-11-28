@@ -137,6 +137,22 @@ async def test_update_model_version(
     assert mv.last_update_time_since_epoch != last_update
 
 
+@pytest.mark.e2e
+async def test_update_model_version_clears_custom_properties(
+        client: ModelRegistryAPIClient, registered_model: RegisteredModel
+):
+    model_version = ModelVersion(name="cleared mv", author="test author", custom_properties={"a": "1", "b": 2})
+    mv = await client.upsert_model_version(model_version, str(registered_model.id))
+    assert mv.custom_properties == {"a": "1", "b": 2}
+
+    mv.custom_properties = {}
+    mv = await client.upsert_model_version(mv, str(registered_model.id))
+    assert not mv.custom_properties
+
+    mv = await client.get_model_version_by_id(str(mv.id))
+    assert not mv.custom_properties
+
+
 @pytest.fixture
 async def model_version(
         client: ModelRegistryAPIClient, registered_model: RegisteredModel

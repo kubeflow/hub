@@ -55,3 +55,20 @@ def test_registered_model_repr():
     assert "id='123'" in str(rm)
     assert "owner='test_owner'" in str(rm)
     assert "description='test_description'" in str(rm)
+
+
+def test_map_custom_properties_none_is_omitted():
+    """None means the field is not sent, so the server keeps existing properties."""
+    assert ModelVersion(name="v1", author="a")._map_custom_properties() is None
+    assert RegisteredModel(name="rm")._map_custom_properties() is None
+
+
+def test_map_custom_properties_empty_is_sent():
+    """An empty mapping must be sent so update() can clear all custom properties."""
+    mv = ModelVersion(name="v1", author="a", custom_properties={})
+    assert mv._map_custom_properties() == {}
+    assert mv.update().custom_properties == {}
+
+    rm = RegisteredModel(name="rm", custom_properties={})
+    assert rm._map_custom_properties() == {}
+    assert rm.update().custom_properties == {}
