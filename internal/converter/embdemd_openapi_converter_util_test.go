@@ -25,7 +25,7 @@ func TestMapEmbedMDCustomProperties(t *testing.T) {
 
 	expectedByteValue := base64.StdEncoding.EncodeToString(jsonMarshaled)
 	mlmdStructString := "mlmd-struct::CiAKCGxhbmd1YWdlEhQyEgoEGgJlbgoEGgJlcwoEGgJjeg=="
-	mlmdStructExpected := "{\"language\":[\"en\",\"es\",\"cz\"]}"
+	mlmdStructExpected := base64.StdEncoding.EncodeToString([]byte(`{"language":["en","es","cz"]}`))
 
 	testCases := []struct {
 		name     string
