@@ -822,6 +822,9 @@ func TestModelVersionRepository_FilterQueryNameIsLiteral(t *testing.T) {
 		{filterQuery: `name IN ("vX1")`, want: []string{"vX1"}},
 		{filterQuery: `name IN ("v%", "missing")`, want: nil},
 		{filterQuery: `name != "v_1" AND name != "vX1"`, want: []string{`v\1`}},
+		{filterQuery: `name ILIKE "vx1"`, want: []string{"vX1"}},
+		{filterQuery: `name ILIKE "VX%"`, want: []string{"vX1"}},
+		{filterQuery: `name LIKE "vX%"`, want: []string{"vX1"}},
 	}
 
 	for _, tt := range tests {
