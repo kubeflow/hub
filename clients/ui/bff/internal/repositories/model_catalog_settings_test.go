@@ -700,6 +700,62 @@ var _ = Describe("ModelCatalogSettingRepository", func() {
 		})
 	})
 
+	Describe("Hugging Face credential secret references", func() {
+		It("should reject an apiKey that names a secret it does not manage", func() {
+			_, err := k8sClient.CreateSecret(ctx, "kubeflow", &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "unrelated-db-credentials", Namespace: "kubeflow"},
+				StringData: map[string]string{"password": "unrelated"},
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			payload := models.CatalogSourceConfigPayload{
+				Id:                  "hijack_hf",
+				Name:                "Hijack",
+				Type:                "hf",
+				Enabled:             boolPtr(true),
+				ApiKey:              stringPtr("unrelated-db-credentials"),
+				AllowedOrganization: stringPtr("test-org"),
+			}
+			_, err = repo.CreateCatalogSourceConfig(ctx, k8sClient, "kubeflow", payload)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("apiKey must be a Hugging Face access token"))
+
+			_, err = k8sClient.GetSecret(ctx, "kubeflow", "unrelated-db-credentials")
+			Expect(err).NotTo(HaveOccurred())
+		})
+
+		It("should keep a secret it does not manage when the source is deleted", func() {
+			_, err := k8sClient.CreateSecret(ctx, "kubeflow", &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "unrelated-tls-credentials", Namespace: "kubeflow"},
+				StringData: map[string]string{"password": "unrelated"},
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			// A source config whose apiKey already points at a secret this BFF never
+			// created, as a release without the payload check would have stored it.
+			sourceID := "stale_ref_hf"
+			_, userCM, err := k8sClient.GetAllCatalogSourceConfigs(ctx, "kubeflow")
+			Expect(err).NotTo(HaveOccurred())
+			updatedYAML, err := AppendCatalogSourceToYaml(userCM.Data[k8s.CatalogSourceKey], map[string]interface{}{
+				"id":         sourceID,
+				"name":       "Stale Reference",
+				"type":       CatalogTypeHuggingFace,
+				"enabled":    true,
+				"properties": map[string]interface{}{ApiKey: "unrelated-tls-credentials"},
+			})
+			Expect(err).NotTo(HaveOccurred())
+			userCM.Data[k8s.CatalogSourceKey] = updatedYAML
+			Expect(k8sClient.UpdateCatalogSourceConfig(ctx, "kubeflow", &userCM)).To(Succeed())
+
+			deleted, err := repo.DeleteCatalogSourceConfig(ctx, k8sClient, "kubeflow", sourceID)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(deleted.Id).To(Equal(sourceID))
+
+			_, err = k8sClient.GetSecret(ctx, "kubeflow", "unrelated-tls-credentials")
+			Expect(err).NotTo(HaveOccurred())
+		})
+	})
+
 	Describe("ClearHuggingFaceCatalogSourceCredentials", func() {
 		It("should delete the secret and remove apiKey from user sources.yaml", func() {
 			sourceID := "clear_hf_credentials"
