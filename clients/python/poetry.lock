@@ -1736,44 +1736,44 @@ tests = ["flask (>=2.2.5)", "hypothesis (>=6.79.4)", "pytest (>=7.4.4)"]
 
 [[package]]
 name = "jsonschema-rs"
-version = "0.60.3"
+version = "0.63.2"
 description = "A high-performance JSON Schema validator for Python"
 optional = false
 python-versions = ">=3.10"
 groups = ["dev"]
 markers = "python_version >= \"3.11\""
 files = [
-    {file = "jsonschema_rs-0.60.3-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:ce6127ae091b3ae47b27f0098d62367b51a0a618cebd50856b3e3f5b74e8bf16"},
-    {file = "jsonschema_rs-0.60.3-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:963da7e521e51341c8ad1831e5a1252b990631d9a7966bdb9690f02d4869b276"},
-    {file = "jsonschema_rs-0.60.3-cp310-abi3-manylinux_2_17_i686.manylinux2014_i686.whl", hash = "sha256:ccbe1314904ba61de0165e3f1e734e6b8a43b65984db4523b7f8cfd1db0a73d2"},
-    {file = "jsonschema_rs-0.60.3-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:326ec5b6800552ccd76a1acca131f70511ac013b377230bdd541db3244adc9fa"},
-    {file = "jsonschema_rs-0.60.3-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:ae44f1b248f243d1901214b3ce94519ecc24e1cde3746cb50bd839b18b5adfd4"},
-    {file = "jsonschema_rs-0.60.3-cp310-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:b330f6f19bb6450f0ce008be24ca48f2cd87deab743cc34886cf6ccadf2ab6e8"},
-    {file = "jsonschema_rs-0.60.3-cp310-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:f54df97923068d976065d3959519922bef83d084d043262e9f56f7a3c6aeb301"},
-    {file = "jsonschema_rs-0.60.3-cp310-abi3-win32.whl", hash = "sha256:9d6135dbedab4483868d5147f82264a591665d5a72f1ca79816ba2779f7229c9"},
-    {file = "jsonschema_rs-0.60.3-cp310-abi3-win_amd64.whl", hash = "sha256:a18363454179058ae1df926a7722faaf1d4a3c63e00301176f7c91d6a093d3cb"},
-    {file = "jsonschema_rs-0.60.3-cp310-abi3-win_arm64.whl", hash = "sha256:bb087da5a60d578b9c263d7cf11f247ba48a78d8ad4d79c2083e89b7e80e3370"},
-    {file = "jsonschema_rs-0.60.3-cp314-cp314t-macosx_10_12_x86_64.whl", hash = "sha256:b154ec74a3177fd9356b77f20930984d308a861a75e958c4e7ad787afc786246"},
-    {file = "jsonschema_rs-0.60.3-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:9bf45d6e0a2ab357b07fa7a0263a74e7dae72341643abb2f25b31aafcd4d8e7d"},
-    {file = "jsonschema_rs-0.60.3-cp314-cp314t-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:92aface301dc15a2bad4dd1afd151e6a07e139f22459a1bb327ac3a4fed3764f"},
-    {file = "jsonschema_rs-0.60.3-cp314-cp314t-manylinux_2_28_aarch64.whl", hash = "sha256:d3584c9f71ca5c6bdecb485121880f5f72d873facd1f8e3acf1c09dbf741a79b"},
-    {file = "jsonschema_rs-0.60.3-cp314-cp314t-musllinux_1_2_aarch64.whl", hash = "sha256:eb038d748a7dc74c6f2059dab306758bcd54951c27f734dc99dd044848fe5343"},
-    {file = "jsonschema_rs-0.60.3-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:6263c051d5d4680e14da92b476b4f3e64b084a408f8dbc777b5372e80eba9fc6"},
-    {file = "jsonschema_rs-0.60.3-cp314-cp314t-win_amd64.whl", hash = "sha256:9dd13c9adefefead2435a38a6d0b88300995799d162414b0a9de1aca7eb73b6f"},
-    {file = "jsonschema_rs-0.60.3-cp314-cp314t-win_arm64.whl", hash = "sha256:7e5ba9f139920f6f6be56ca2c2217ea31d937e96013f1bacd80eba15dd92e4ad"},
-    {file = "jsonschema_rs-0.60.3-cp315-cp315t-macosx_10_12_x86_64.whl", hash = "sha256:d5a839dfecf3588ace8e5a316fa8f693802709aecff8bc162587ce4f7618ea28"},
-    {file = "jsonschema_rs-0.60.3-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:c0187ceb7192595fe331c4f4c00237699a973a6b2306d604d7e5a545f2d3e2af"},
-    {file = "jsonschema_rs-0.60.3-cp315-cp315t-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:b54a43a876fbfb48426f48d763b4ff05033b156077245fda85792950b4e1fa48"},
-    {file = "jsonschema_rs-0.60.3-cp315-cp315t-manylinux_2_28_aarch64.whl", hash = "sha256:c295958c93c2407d0993703d9edacd49dd798b89f6a80eb3f186ed12d6ae1ab7"},
-    {file = "jsonschema_rs-0.60.3-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:601481cae7d27aa8d6086b3f44fd1f5799033b6592e870be5a035cb308aee100"},
-    {file = "jsonschema_rs-0.60.3-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:4ef102da6744c230bd5464f4d66b57dff6bdce2531210c835605056e06bae999"},
-    {file = "jsonschema_rs-0.60.3-cp315-cp315t-win_amd64.whl", hash = "sha256:b9b00f94f276b497f9b50fd0defb1e43d5457fb93bbcec932991f05773db74dc"},
-    {file = "jsonschema_rs-0.60.3-cp315-cp315t-win_arm64.whl", hash = "sha256:346b7ce0cf6f80e06c82b29ad44240af031e1c8f3714e0c7314ae3e717943af3"},
-    {file = "jsonschema_rs-0.60.3-pp311-pypy311_pp73-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:a58e2ff2c8bdd2e2299a860aa4c45998b2d7d0e41a3ebfff2f29112540cc77cc"},
-    {file = "jsonschema_rs-0.60.3-pp311-pypy311_pp73-manylinux_2_28_aarch64.whl", hash = "sha256:3f98dedb14ce0171e014eb7d1be1d9de3f783194c4da4f563fc59d6e4527e589"},
-    {file = "jsonschema_rs-0.60.3-pp311-pypy311_pp80-macosx_10_12_x86_64.whl", hash = "sha256:d192988a4401c966f7326513395dfaf3db9e4ac095bfa8204d6d904274209797"},
-    {file = "jsonschema_rs-0.60.3-pp311-pypy311_pp80-win_amd64.whl", hash = "sha256:a4e4a96931b770cccde57c5831ba66605ee26554aa1cd0d8ea9191a9a80d0022"},
-    {file = "jsonschema_rs-0.60.3.tar.gz", hash = "sha256:1d831d8eeb775af547aec0e9f75da51122a9c3563486d02e43db88d425b32c86"},
+    {file = "jsonschema_rs-0.63.2-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:13517a726254e17b16d6188a5b42cee0622588f799a2d0c0010b2566bd48516d"},
+    {file = "jsonschema_rs-0.63.2-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:2c43d2abae7ca08c39e5eb87b3193b4512702c87f822e4ea7f5337035d0abba3"},
+    {file = "jsonschema_rs-0.63.2-cp310-abi3-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:afb34c14eaa63920af7e4d67b838a4aaccde0a649d29c12b15a5daa9058b49af"},
+    {file = "jsonschema_rs-0.63.2-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:fc3aa37c0a13854d11a4d3f68f5a6d5a9e3d3d746e3142937bf4657f5eb7e5f4"},
+    {file = "jsonschema_rs-0.63.2-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:497949ab6ae8c476f0a5f12ccfe0a3809d3897b49f1683dce9f494fa13213517"},
+    {file = "jsonschema_rs-0.63.2-cp310-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:cd898ddaf7aa8e57144cb91fb03ce9b71dafe2adcb33090ffb6fe07b2da79ea2"},
+    {file = "jsonschema_rs-0.63.2-cp310-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:ac4db96e80765b8668b948cbbce3041507661860736b15d21c7fb4978c8016a4"},
+    {file = "jsonschema_rs-0.63.2-cp310-abi3-win32.whl", hash = "sha256:f73601e15adee676ae74032c3954cb5ba9bd314cea0f6c6aa711a3bb0197624b"},
+    {file = "jsonschema_rs-0.63.2-cp310-abi3-win_amd64.whl", hash = "sha256:59e0ebc1b0dd91f3094e959a563be8d387ca43333f9d7607784652b4ebd1cd6a"},
+    {file = "jsonschema_rs-0.63.2-cp310-abi3-win_arm64.whl", hash = "sha256:2ba6678e3bb34e6a99715e28096faf2f91a1cb603f95c972efee56caf5fd3346"},
+    {file = "jsonschema_rs-0.63.2-cp314-cp314t-macosx_10_12_x86_64.whl", hash = "sha256:4f35bbadf4425e227e75c37964dbfb38e553c456862dad22e18a52788a8310ef"},
+    {file = "jsonschema_rs-0.63.2-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:08084a82f26bbb44f3d148ecda9bf11015c82d052376e1f53f18fb141336a732"},
+    {file = "jsonschema_rs-0.63.2-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:e554a9f21854af098a8f93e2ad9278ed54fbf432802737027ad2eef096fe455e"},
+    {file = "jsonschema_rs-0.63.2-cp314-cp314t-manylinux_2_28_aarch64.whl", hash = "sha256:8b1d12463c4f63990a066951a239f1400866f9f4a5af6c8baf908fa04dc14401"},
+    {file = "jsonschema_rs-0.63.2-cp314-cp314t-musllinux_1_2_aarch64.whl", hash = "sha256:7f455a4aa548a07a8b0953ff55a294f5212f8d5b73c03a15b7d388147de121f1"},
+    {file = "jsonschema_rs-0.63.2-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:90cc23d3a29f4446ff13653071ddc538de2c9a25fe46fdd15d88f15895f426e1"},
+    {file = "jsonschema_rs-0.63.2-cp314-cp314t-win_amd64.whl", hash = "sha256:49c33eb9c6e749b76f81e708d9972e695a6e5722a4fc7b876a6122068f3c0c11"},
+    {file = "jsonschema_rs-0.63.2-cp314-cp314t-win_arm64.whl", hash = "sha256:641f66692c7734587c4ccb84728b5a46361885a829be9d98f8de022cc76e6462"},
+    {file = "jsonschema_rs-0.63.2-cp315-cp315t-macosx_10_12_x86_64.whl", hash = "sha256:a1a1e3bca9ea3c34fedd5d3cd76472dd2edf0efd8c8a0545c79888ef65dae306"},
+    {file = "jsonschema_rs-0.63.2-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:e49e49804a9a3e3ab0f4534f4f0d8c6b7d63a5883a70a982e87a868284f8cd04"},
+    {file = "jsonschema_rs-0.63.2-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:01144eee1bea409a0ac539efae7c2d7f51e54f7bb7e7885ecaad32c96e145b59"},
+    {file = "jsonschema_rs-0.63.2-cp315-cp315t-manylinux_2_28_aarch64.whl", hash = "sha256:c3ea0815375f9362db88565800dc3c28a3ca48b9b4d049b946b6c98de41ad57e"},
+    {file = "jsonschema_rs-0.63.2-cp315-cp315t-musllinux_1_2_aarch64.whl", hash = "sha256:cbd5a5b483fb0ca236b755573331235a97df7f6fa7365460acb80541135a1a92"},
+    {file = "jsonschema_rs-0.63.2-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:95bf56f06318325cd33f76e4fdc8b5d5a1b671aedc60a7169002874e67934020"},
+    {file = "jsonschema_rs-0.63.2-cp315-cp315t-win_amd64.whl", hash = "sha256:8c9b1ce23be79038086751e2646c20f842a64ad69a8e54ca82f77394cc5e52e1"},
+    {file = "jsonschema_rs-0.63.2-cp315-cp315t-win_arm64.whl", hash = "sha256:95408b8d6f5128b6aa296e5f3b355c0d6ca9b7177277fc8b042fb27590cf161c"},
+    {file = "jsonschema_rs-0.63.2-pp311-pypy311_pp73-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:3837df98da0343e28e639edc1e2db0058cc7999aff88743af6716afe8667187d"},
+    {file = "jsonschema_rs-0.63.2-pp311-pypy311_pp73-manylinux_2_28_aarch64.whl", hash = "sha256:eb73dac2f0b2ece1792ef1d6418e438d96ae6291539baa1c15c765d1c07b7666"},
+    {file = "jsonschema_rs-0.63.2-pp311-pypy311_pp80-macosx_10_12_x86_64.whl", hash = "sha256:3f458929c72d5ca80e9ad28c5e529fb6c820a9e01b68d32624339d2a9b61616c"},
+    {file = "jsonschema_rs-0.63.2-pp311-pypy311_pp80-win_amd64.whl", hash = "sha256:2ea6e2b6326aacd678feea0ef327702d55169ffbd67c006901c21be8beb1628b"},
+    {file = "jsonschema_rs-0.63.2.tar.gz", hash = "sha256:958257f484816ac0c22fc1a2b7bf5e19f17247b687b7e90191114995960e9768"},
 ]
 
 [package.extras]
@@ -3659,15 +3659,15 @@ tests = ["allure-pytest (>=2.13.0)", "allure-python-commons (>=2.13.0)", "covera
 
 [[package]]
 name = "schemathesis"
-version = "4.32.7"
-description = "Adaptive API testing for OpenAPI and GraphQL"
+version = "4.34.4"
+description = "Adaptive API testing for OpenAPI, GraphQL, and gRPC"
 optional = false
 python-versions = ">=3.11"
 groups = ["dev"]
 markers = "python_version >= \"3.11\""
 files = [
-    {file = "schemathesis-4.32.7-py3-none-any.whl", hash = "sha256:d52484f577dd8b91c778cfb0f6569570030a8822fde47baa7c87a53d0d81e245"},
-    {file = "schemathesis-4.32.7.tar.gz", hash = "sha256:d9b85738621f860e03cb69c66529bfebe6e20474b13c2e57d946aa4ed23c729f"},
+    {file = "schemathesis-4.34.4-py3-none-any.whl", hash = "sha256:7b737e75c441f04a36150e6d35117d0122e59a96e7857d5b0accb2738b031736"},
+    {file = "schemathesis-4.34.4.tar.gz", hash = "sha256:b719f7b44048ba0b0baa28bc0cb957cfff64d41d90dd3fcf8b31f2f93438a3a6"},
 ]
 
 [package.dependencies]
@@ -3675,8 +3675,8 @@ anyio = ">=4.5,<5"
 click = ">=8.0,<9"
 harfile = ">=0.6.0,<1.0"
 hypothesis = ">=6.130.12,<7"
-hypothesis-graphql = ">=0.13.5,<1"
-jsonschema-rs = ">=0.60.3,<0.61.0"
+hypothesis-graphql = ">=0.13.6,<1"
+jsonschema-rs = ">=0.63.0,<0.64.0"
 pyrate-limiter = ">=4.0,<5.0"
 pytest = ">=8.4,<10"
 pyyaml = ">=5.1,<7.0"
@@ -3687,13 +3687,14 @@ werkzeug = ">=0.16.0,<4"
 
 [package.extras]
 allure = ["allure-python-commons (>=2.13.0)"]
-bench = ["pytest-asyncio (>=1.0,<2.0)", "pytest-codspeed (==5.0.3)", "pytest-timeout (>=2.3,<3.0)"]
+bench = ["pytest-asyncio (>=1.0,<2.0)", "pytest-codspeed (==5.0.4)", "pytest-timeout (>=2.3,<3.0)"]
 cov = ["coverage-enable-subprocess", "coverage[toml] (>=5.3,<7.13.3)"]
-dev = ["allure-pytest (>=2.13.0)", "allure-python-commons (>=2.13.0)", "coverage (>=6,<7.13.3)", "coverage-enable-subprocess", "coverage[toml] (>=5.3,<7.13.3)", "django (>=5.2,<6)", "fastapi (>=0.86.0)", "flask (>=2.1.1,<4.0)", "httpx (>=0.22.0,<1.0)", "httpx2 (>=2.12.0,<3.0)", "mkdocstrings[python]", "pydantic (>=1.10.2)", "pymdown-extensions (<12.2)", "pytest-asyncio (>=1.0,<2.0)", "pytest-codspeed (==5.0.3)", "pytest-rerunfailures (>=15.0,<17.0)", "pytest-timeout (>=2.3,<3.0)", "pytest-trio (>=0.8,<1.0)", "pytest-xdist (>=3,<4.0)", "seaborn (>=0.13)", "strawberry-graphql[fastapi] (>=0.109.0)", "syrupy (>=5.4,<5.5)", "tomli-w (>=1.2.0)", "tracecov (>=0.21)", "trustme (>=0.9.0,<2.0)", "uvicorn (>=0.20,<1.0)", "webfuzzing-commons (==0.11.0)", "zensical (>=0.0.73,<0.1)"]
-docs = ["mkdocstrings[python]", "pymdown-extensions (<12.2)", "zensical (>=0.0.73,<0.1)"]
+dev = ["allure-pytest (>=2.13.0)", "allure-python-commons (>=2.13.0)", "coverage (>=6,<7.13.3)", "coverage-enable-subprocess", "coverage[toml] (>=5.3,<7.13.3)", "django (>=5.2,<6)", "fastapi (>=0.86.0)", "flask (>=2.1.1,<4.0)", "googleapis-common-protos (>=1.70.0)", "grpcio (>=1.72.1)", "grpcio-reflection (>=1.72.1)", "httpx (>=0.22.0,<1.0)", "httpx2 (>=2.12.0,<3.0)", "mkdocstrings[python]", "protobuf (>=6.31.0)", "pydantic (>=1.10.2)", "pymdown-extensions (<13.2)", "pytest-asyncio (>=1.0,<2.0)", "pytest-codspeed (==5.0.4)", "pytest-rerunfailures (>=15.0,<17.0)", "pytest-timeout (>=2.3,<3.0)", "pytest-trio (>=0.8,<1.0)", "pytest-xdist (>=3,<4.0)", "seaborn (>=0.13)", "strawberry-graphql[fastapi] (>=0.109.0)", "syrupy (>=5.4,<5.5)", "tomli-w (>=1.2.0)", "tracecov (>=0.26)", "trustme (>=0.9.0,<2.0)", "uvicorn (>=0.20,<1.0)", "webfuzzing-commons (==0.13.0)", "zensical (>=0.0.73,<0.2)"]
+docs = ["mkdocstrings[python]", "pymdown-extensions (<13.2)", "zensical (>=0.0.73,<0.2)"]
+grpc = ["googleapis-common-protos (>=1.70.0)", "grpcio (>=1.72.1)", "grpcio-reflection (>=1.72.1)", "protobuf (>=6.31.0)"]
 profiling = ["pyinstrument (>=5.1)"]
-scripts = ["seaborn (>=0.13)", "tracecov (>=0.21)"]
-tests = ["allure-pytest (>=2.13.0)", "allure-python-commons (>=2.13.0)", "coverage (>=6,<7.13.3)", "django (>=5.2,<6)", "fastapi (>=0.86.0)", "flask (>=2.1.1,<4.0)", "httpx (>=0.22.0,<1.0)", "httpx2 (>=2.12.0,<3.0)", "pydantic (>=1.10.2)", "pytest-asyncio (>=1.0,<2.0)", "pytest-rerunfailures (>=15.0,<17.0)", "pytest-timeout (>=2.3,<3.0)", "pytest-trio (>=0.8,<1.0)", "pytest-xdist (>=3,<4.0)", "strawberry-graphql[fastapi] (>=0.109.0)", "syrupy (>=5.4,<5.5)", "tomli-w (>=1.2.0)", "trustme (>=0.9.0,<2.0)", "uvicorn (>=0.20,<1.0)", "webfuzzing-commons (==0.11.0)"]
+scripts = ["seaborn (>=0.13)", "tracecov (>=0.26)"]
+tests = ["allure-pytest (>=2.13.0)", "allure-python-commons (>=2.13.0)", "coverage (>=6,<7.13.3)", "django (>=5.2,<6)", "fastapi (>=0.86.0)", "flask (>=2.1.1,<4.0)", "httpx (>=0.22.0,<1.0)", "httpx2 (>=2.12.0,<3.0)", "protobuf (>=6.31.0)", "pydantic (>=1.10.2)", "pytest-asyncio (>=1.0,<2.0)", "pytest-rerunfailures (>=15.0,<17.0)", "pytest-timeout (>=2.3,<3.0)", "pytest-trio (>=0.8,<1.0)", "pytest-xdist (>=3,<4.0)", "strawberry-graphql[fastapi] (>=0.109.0)", "syrupy (>=5.4,<5.5)", "tomli-w (>=1.2.0)", "trustme (>=0.9.0,<2.0)", "uvicorn (>=0.20,<1.0)", "webfuzzing-commons (==0.13.0)"]
 
 [[package]]
 name = "securesystemslib"
@@ -4675,4 +4676,4 @@ signing = ["platformdirs", "rh-model-signing"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">= 3.10, < 4.0"
-content-hash = "08b4ad3e5a42b0930ed8f391f688631429dffc9a1db91a8a8e66cd670969c707"
+content-hash = "0a1554839e12c77713bdd2fd0f634ac0c15b467666b3547a370f4330b48c2b45"
