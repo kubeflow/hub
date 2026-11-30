@@ -379,12 +379,17 @@ func (r *InferenceServiceController) createMRInferenceService(
 	if err != nil {
 		log.Info("Creating new model registry InferenceService", "name", isName, "registeredModelId", registeredModelId, "modelVersionId", modelVersionId)
 
+		var runtime *string
+		if isvc.Spec.Predictor.Model != nil {
+			runtime = isvc.Spec.Predictor.Model.Runtime
+		}
+
 		isCreate := openapi.InferenceServiceCreate{
 			DesiredState:         openapi.INFERENCESERVICESTATE_DEPLOYED.Ptr(),
 			ModelVersionId:       modelVersionIdPtr,
 			Name:                 &isName,
 			RegisteredModelId:    registeredModelId,
-			Runtime:              isvc.Spec.Predictor.Model.Runtime,
+			Runtime:              runtime,
 			ServingEnvironmentId: servingEnvironmentId,
 		}
 
