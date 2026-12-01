@@ -6,11 +6,21 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from typing import Any, get_args
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, PrivateAttr
+from typing_extensions import Self
 
 from mr_openapi.models.metadata_value import MetadataValue
 
 SupportedTypes = bool | int | float | str
+
+# Metadata types the client can build from a Python value. Others (struct, proto)
+# are read as plain values and must be sent back with their original type.
+_NATIVE_METADATA_TYPES = {
+    "MetadataBoolValue",
+    "MetadataIntValue",
+    "MetadataDoubleValue",
+    "MetadataStringValue",
+}
 
 
 class BaseResourceModel(BaseModel, ABC):
@@ -36,6 +46,7 @@ class BaseResourceModel(BaseModel, ABC):
     create_time_since_epoch: str | None = None
     last_update_time_since_epoch: str | None = None
     custom_properties: Mapping[str, SupportedTypes] | None = None
+    _raw_custom_properties: dict[str, MetadataValue] = PrivateAttr(default_factory=dict)
 
     @abstractmethod
     def create(self, **kwargs) -> Any:
@@ -85,7 +96,7 @@ class BaseResourceModel(BaseModel, ABC):
         for key, value in self.custom_properties.items():
             if value is None:
                 continue
-            dest[key] = get_meta_value(value)
+            dest[key] = self._unchanged_raw_custom_property(key, value) or get_meta_value(value)
         return dest
 
     @classmethod
@@ -106,6 +117,22 @@ class BaseResourceModel(BaseModel, ABC):
                 get_args(SupportedTypes),
             )
         }
+
+    def _unchanged_raw_custom_property(self, key: str, value: SupportedTypes) -> MetadataValue | None:
+        """Return the server value for an unchanged struct/proto property, to keep its type."""
+        raw = self._raw_custom_properties.get(key)
+        if raw is not None and self._unmap_custom_properties({key: raw}).get(key) == value:
+            return raw
+        return None
+
+    def _keep_raw_custom_properties(self, custom_properties: dict[str, MetadataValue] | None) -> Self:
+        """Remember server values whose metadata type the client can't rebuild."""
+        self._raw_custom_properties = {
+            key: meta
+            for key, meta in (custom_properties or {}).items()
+            if meta.actual_instance is not None and meta.actual_instance.metadata_type not in _NATIVE_METADATA_TYPES
+        }
+        return self
 
     def _props_as_dict(self, exclude: Sequence[str] | None = None, alias: bool = False) -> dict[str, Any]:
         exclude = exclude or []

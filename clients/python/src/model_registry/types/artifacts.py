@@ -168,7 +168,7 @@ class DocArtifact(Artifact):
             custom_properties=cls._unmap_custom_properties(source.custom_properties)
             if source.custom_properties
             else None,
-        )
+        )._keep_raw_custom_properties(source.custom_properties)
 
 
 class ModelArtifact(Artifact):
@@ -263,7 +263,7 @@ class ModelArtifact(Artifact):
             custom_properties=cls._unmap_custom_properties(source.custom_properties)
             if source.custom_properties
             else None,
-        )
+        )._keep_raw_custom_properties(source.custom_properties)
 
 
 warnings.filterwarnings("ignore", message='Field name "schema" in "DataSet" shadows an attribute')
@@ -341,7 +341,7 @@ class DataSet(Artifact):
             custom_properties=cls._unmap_custom_properties(source.custom_properties)
             if source.custom_properties
             else None,
-        )
+        )._keep_raw_custom_properties(source.custom_properties)
 
 
 class Metric(Artifact):
@@ -410,7 +410,7 @@ class Metric(Artifact):
             custom_properties=cls._unmap_custom_properties(source.custom_properties)
             if source.custom_properties
             else None,
-        )
+        )._keep_raw_custom_properties(source.custom_properties)
 
 
 class Parameter(Artifact):
@@ -490,4 +490,4 @@ class Parameter(Artifact):
             custom_properties=cls._unmap_custom_properties(source.custom_properties)
             if source.custom_properties
             else None,
-        )
+        )._keep_raw_custom_properties(source.custom_properties)
