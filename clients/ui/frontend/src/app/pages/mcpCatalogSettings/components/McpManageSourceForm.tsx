@@ -7,7 +7,6 @@ import { mcpCatalogSettingsUrl } from '~/app/routes/mcpCatalogSettings/mcpCatalo
 import { isMcpFormValid } from '~/app/pages/mcpCatalogSettings/utils/validation';
 import { useManageMcpSourceData } from '~/app/pages/mcpCatalogSettings/useManageMcpSourceData';
 import { useMcpSourcePreview } from '~/app/pages/mcpCatalogSettings/useMcpSourcePreview';
-import { useNotification } from '~/app/hooks/useNotification';
 import {
   MCP_FORM_LABELS,
   MCP_DESCRIPTION_TEXT,
@@ -47,8 +46,6 @@ const McpManageSourceForm: React.FC<McpManageSourceFormProps> = ({
   const { apiState, refreshMcpCatalogSourceConfigs, refreshMcpCatalogSources } =
     React.useContext(McpCatalogSettingsContext);
 
-  const notification = useNotification();
-
   const preview = useMcpSourcePreview({
     formData,
     existingSourceConfig,
@@ -70,15 +67,8 @@ const McpManageSourceForm: React.FC<McpManageSourceFormProps> = ({
       const sourceConfig = transformMcpFormDataToConfig(formData, existingSourceConfig);
       const payload = getMcpPayloadForConfig(sourceConfig, isEditMode);
       if (isEditMode) {
+        await apiState.api.clearMcpCatalogSourceStatus({}, formData.id);
         await apiState.api.updateMcpCatalogSourceConfig({}, formData.id, payload);
-        try {
-          await apiState.api.clearMcpCatalogSourceStatus({}, formData.id);
-        } catch {
-          notification.warning(
-            'Source saved, but status reset failed',
-            'Configuration changes were saved, but the previous source status could not be cleared. The displayed status may still reflect the previous configuration.',
-          );
-        }
       } else {
         await apiState.api.createMcpCatalogSourceConfig({}, payload);
       }
