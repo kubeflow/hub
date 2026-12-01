@@ -668,6 +668,64 @@ func TestMCPServerRepository(t *testing.T) {
 		assert.Equal(t, 0, len(result.Items), "All servers from source should be deleted")
 	})
 
+	t.Run("TestSourceID_IgnoresCollidingCustomProperty", func(t *testing.T) {
+		realSourceID := "mcp-real-src"
+		metadataSourceID := "mcp-custom-src"
+
+		savedCollide, err := repo.Save(&models.MCPServerImpl{
+			Attributes: &models.MCPServerAttributes{
+				Name: new("collide-mcp-server"),
+			},
+			Properties: &[]dbmodels.Properties{
+				{Name: "source_id", StringValue: &realSourceID},
+			},
+			CustomProperties: &[]dbmodels.Properties{
+				{Name: "source_id", StringValue: &metadataSourceID, IsCustomProperty: true},
+			},
+		})
+		require.NoError(t, err)
+
+		_, err = repo.Save(&models.MCPServerImpl{
+			Attributes: &models.MCPServerAttributes{
+				Name: new("dup-mcp-server"),
+			},
+			Properties: &[]dbmodels.Properties{
+				{Name: "source_id", StringValue: &realSourceID},
+			},
+			CustomProperties: &[]dbmodels.Properties{
+				{Name: "source_id", StringValue: &realSourceID, IsCustomProperty: true},
+			},
+		})
+		require.NoError(t, err)
+
+		// Filtering by the custom property's source_id must not match the server.
+		result, err := repo.List(models.MCPServerListOptions{SourceIDs: &[]string{metadataSourceID}})
+		require.NoError(t, err)
+		assert.Empty(t, result.Items)
+
+		// Filtering by the real source_id must not return duplicate rows.
+		result, err = repo.List(models.MCPServerListOptions{SourceIDs: &[]string{realSourceID}})
+		require.NoError(t, err)
+		seen := map[int32]int{}
+		for _, item := range result.Items {
+			seen[*item.GetID()]++
+		}
+		assert.Len(t, seen, 2)
+		for id, count := range seen {
+			assert.Equal(t, 1, count, "mcp server %d appeared %d times in source_id-filtered list", id, count)
+		}
+
+		// DeleteBySource for the custom property's value must leave the server intact.
+		require.NoError(t, repo.DeleteBySource(metadataSourceID))
+		_, err = repo.GetByID(*savedCollide.GetID())
+		require.NoError(t, err, "mcp server of source %q was deleted by DeleteBySource(%q)", realSourceID, metadataSourceID)
+
+		// DeleteBySource for the real source_id deletes the servers belonging to it.
+		require.NoError(t, repo.DeleteBySource(realSourceID))
+		_, err = repo.GetByID(*savedCollide.GetID())
+		assert.ErrorIs(t, err, ErrMCPServerNotFound)
+	})
+
 	t.Run("TestDeleteByID", func(t *testing.T) {
 		// Create a server
 		mcpServer := &models.MCPServerImpl{

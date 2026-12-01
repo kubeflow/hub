@@ -287,20 +287,23 @@ func (r *MCPServerRepositoryImpl) lookupServerByNameAndVersion(baseName string, 
 	return &entity, nil
 }
 
-// DeleteBySource deletes all MCP servers from a given source.
+// DeleteBySource deletes all MCP servers from a given source, ignoring custom
+// properties that happen to be named "source_id".
 func (r *MCPServerRepositoryImpl) DeleteBySource(sourceID string) error {
 	config := r.GetConfig()
+	tableName := utils.GetTableName(config.DB, &schema.Context{})
+	propTableName := utils.GetTableName(config.DB, &schema.ContextProperty{})
 
 	// Build subquery to find matching context IDs
-	subQuery := config.DB.Table(utils.GetTableName(config.DB, &schema.Context{})).
-		Select(utils.GetTableName(config.DB, &schema.Context{})+".id").
-		Joins("INNER JOIN "+utils.GetTableName(config.DB, &schema.ContextProperty{})+" ON "+
-			utils.GetTableName(config.DB, &schema.Context{})+".id = "+
-			utils.GetTableName(config.DB, &schema.ContextProperty{})+".context_id").
-		Where(utils.GetTableName(config.DB, &schema.ContextProperty{})+".name = ? AND "+
-			utils.GetTableName(config.DB, &schema.ContextProperty{})+".string_value = ? AND "+
-			utils.GetTableName(config.DB, &schema.Context{})+".type_id = ?",
-			"source_id", sourceID, config.TypeID)
+	subQuery := config.DB.Table(tableName).
+		Select(tableName+".id").
+		Joins("INNER JOIN "+propTableName+" ON "+
+			tableName+".id = "+propTableName+".context_id").
+		Where(propTableName+".name = ? AND "+
+			propTableName+".is_custom_property = ? AND "+
+			propTableName+".string_value = ? AND "+
+			tableName+".type_id = ?",
+			"source_id", false, sourceID, config.TypeID)
 
 	// Delete contexts with matching IDs
 	return config.DB.Where("id IN (?)", subQuery).Delete(&schema.Context{}).Error
@@ -380,7 +383,7 @@ func applyMCPServerListFilters(query *gorm.DB, listOptions *models.MCPServerList
 
 		joinClause := fmt.Sprintf("JOIN %s cp ON cp.context_id = %s.id", propertyTable, contextTable)
 		query = query.Joins(joinClause).
-			Where("cp.name = ? AND cp.string_value IN ?", "source_id", nonEmptySourceIDs)
+			Where("cp.name = ? AND cp.is_custom_property = ? AND cp.string_value IN ?", "source_id", false, nonEmptySourceIDs)
 	}
 
 	return query
