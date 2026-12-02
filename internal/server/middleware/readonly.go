@@ -45,7 +45,7 @@ func returnForbiddenError(w http.ResponseWriter) {
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	}{
-		Code:    "Forbidden",
+		Code:    "ReadOnly",
 		Message: readOnlyMessage,
 	}
 

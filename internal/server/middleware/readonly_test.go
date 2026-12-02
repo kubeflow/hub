@@ -72,7 +72,7 @@ func TestReadOnlyMiddleware_Enabled_BlocksWriteMethods(t *testing.T) {
 			assert.Equal(t, http.StatusForbidden, rr.Code)
 			assert.Equal(t, "application/json; charset=UTF-8", rr.Header().Get("Content-Type"))
 			assert.JSONEq(t,
-				`{"code":"Forbidden","message":"Model Registry is running in read-only mode."}`,
+				`{"code":"ReadOnly","message":"Model Registry is running in read-only mode."}`,
 				rr.Body.String())
 		})
 	}
@@ -115,7 +115,7 @@ func TestWrapWithValidation_ReadOnly_ComposesAfterCORSAndBeforeValidation(t *tes
 
 		assert.Equal(t, http.StatusForbidden, rr.Code)
 		assert.JSONEq(t,
-			`{"code":"Forbidden","message":"Model Registry is running in read-only mode."}`,
+			`{"code":"ReadOnly","message":"Model Registry is running in read-only mode."}`,
 			rr.Body.String())
 	})
 
