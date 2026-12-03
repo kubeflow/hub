@@ -188,7 +188,7 @@ func applyAgentListFilters(query *gorm.DB, listOptions *models.AgentListOptions)
 		propertyTable := utils.GetTableName(query.Statement.DB, &schema.ContextProperty{})
 		joinClause := fmt.Sprintf("JOIN %s cp ON cp.context_id = %s.id", propertyTable, contextTable)
 		query = query.Joins(joinClause).
-			Where("cp.name = ? AND cp.string_value IN ?", "source_id", nonEmptySourceIDs)
+			Where("cp.name = ? AND cp.is_custom_property = ? AND cp.string_value IN ?", "source_id", false, nonEmptySourceIDs)
 	}
 
 	return query
@@ -239,7 +239,9 @@ var AgentOrderByColumns = map[string]string{
 	"id":               "id",
 }
 
-// DeleteBySource deletes all agents from a given source.
+// DeleteBySource deletes all agents from a given source. Same is_custom_property
+// = false guard as applyAgentListFilters, so a catalog entry's customProperties
+// key named "source_id" cannot get the agent deleted along with another source.
 func (r *AgentRepositoryImpl) DeleteBySource(sourceID string) error {
 	config := r.GetConfig()
 	tableName := utils.GetTableName(config.DB, &schema.Context{})
@@ -250,9 +252,10 @@ func (r *AgentRepositoryImpl) DeleteBySource(sourceID string) error {
 		Joins("INNER JOIN " + propTableName + " ON " +
 			tableName + ".id = " + propTableName + ".context_id").
 		Where(propTableName + ".name = ? AND " +
+			propTableName + ".is_custom_property = ? AND " +
 			propTableName + ".string_value = ? AND " +
 			tableName + ".type_id = ?",
-			"source_id", sourceID, config.TypeID)
+			"source_id", false, sourceID, config.TypeID)
 
 	return config.DB.Where("id IN (?)", subQuery).Delete(&schema.Context{}).Error
 }

@@ -96,10 +96,12 @@ func getSourceIDFromProperties(model models.CatalogModel) string {
 	return ""
 }
 
-// getSourceIDFromContextProperties returns the source_id property value from DB context properties.
+// getSourceIDFromContextProperties returns the source_id property value from DB
+// context properties. A custom property named "source_id" (catalog data supplies
+// arbitrary customProperties keys) is not the model's source and is skipped.
 func getSourceIDFromContextProperties(propertiesCtx []schema.ContextProperty) string {
 	for _, p := range propertiesCtx {
-		if p.Name == "source_id" && p.StringValue != nil {
+		if p.Name == "source_id" && !p.IsCustomProperty && p.StringValue != nil {
 			return *p.StringValue
 		}
 	}
@@ -181,6 +183,10 @@ func (r *CatalogModelRepositoryImpl) lookupModelByName(name string) (*schema.Con
 	return &entity, nil
 }
 
+// DeleteBySource deletes all models from a given source, and their artifacts.
+// Same is_custom_property = false guard as applyCatalogModelListFilters, so a
+// catalog entry's customProperties key named "source_id" cannot get the model
+// deleted along with another source.
 func (r *CatalogModelRepositoryImpl) DeleteBySource(sourceID string) error {
 	config := r.GetConfig()
 
@@ -193,6 +199,7 @@ func (r *CatalogModelRepositoryImpl) DeleteBySource(sourceID string) error {
 			FROM "Context"
 			INNER JOIN "ContextProperty" ON "Context".id="ContextProperty".context_id
 				AND "ContextProperty".name='source_id' AND
+				"ContextProperty".is_custom_property=? AND
 				"ContextProperty".string_value=?
 			INNER JOIN "Attribution" ON "Context".id="Attribution".context_id
 			INNER JOIN "Artifact" ON "Attribution".artifact_id="Artifact".id
@@ -200,22 +207,24 @@ func (r *CatalogModelRepositoryImpl) DeleteBySource(sourceID string) error {
 				SELECT 1 FROM "Event" WHERE "Event".artifact_id="Artifact".id
 			)
 		)`
-		err := tx.Exec(deleteArtifactsQuery, sourceID, config.TypeID).Error
+		err := tx.Exec(deleteArtifactsQuery, false, sourceID, config.TypeID).Error
 		if err != nil {
 			return fmt.Errorf("unable to delete artifacts from source %q: %w", sourceID, err)
 		}
 
-		// Delete all Context records where there's a ContextProperty with name='source_id' and string_value=sourceID
+		// Delete all Context records where there's a defined (non-custom)
+		// ContextProperty with name='source_id' and string_value=sourceID
 		query := `DELETE FROM "Context" WHERE id IN (
 			SELECT "Context".id
 			FROM "Context"
 			INNER JOIN "ContextProperty" ON "Context".id="ContextProperty".context_id
 			AND "ContextProperty".name='source_id'
-			WHERE "ContextProperty".string_value=?
+			WHERE "ContextProperty".is_custom_property=?
+			AND "ContextProperty".string_value=?
 			AND "Context".type_id=?
 		)`
 
-		err = tx.Exec(query, sourceID, config.TypeID).Error
+		err = tx.Exec(query, false, sourceID, config.TypeID).Error
 		if err != nil {
 			return fmt.Errorf("unable to delete contexts from source %q: %w", sourceID, err)
 		}
@@ -331,7 +340,7 @@ func applyCatalogModelListFilters(query *gorm.DB, listOptions *models.CatalogMod
 
 		joinClause := fmt.Sprintf("JOIN %s cp ON cp.context_id = %s.id", propertyTable, contextTable)
 		query = query.Joins(joinClause).
-			Where("cp.name = ? AND cp.string_value IN ?", "source_id", nonEmptySourceIDs)
+			Where("cp.name = ? AND cp.is_custom_property = ? AND cp.string_value IN ?", "source_id", false, nonEmptySourceIDs)
 	}
 
 	return query
