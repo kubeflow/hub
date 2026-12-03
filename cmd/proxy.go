@@ -148,7 +148,7 @@ func runProxyServer(cmd *cobra.Command, args []string) error {
 		generalChecks = append(generalChecks, dbHealthChecker)
 	}
 
-	generalReadinessHandler := platformproxy.GeneralReadinessHandler(generalChecks...)
+	generalReadinessHandler := platformproxy.GeneralReadinessHandlerWithReadOnly(readOnly, generalChecks...)
 	readinessHandler := platformproxy.GeneralReadinessHandler(readyChecks...)
 
 	// route health endpoints appropriately

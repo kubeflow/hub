@@ -1,8 +1,12 @@
 package cmd
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	platformproxy "github.com/kubeflow/hub/internal/platform/proxy"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -44,6 +48,28 @@ func TestParseReadOnlyMode_InvalidValues(t *testing.T) {
 			assert.False(t, readOnly)
 			assert.Contains(t, err.Error(), "MR_READ_ONLY")
 			assert.Contains(t, err.Error(), raw)
+		})
+	}
+}
+
+func TestReadOnlyHealthBeforeServiceInitialization(t *testing.T) {
+	for _, raw := range []string{"", "false", "true", "1"} {
+		t.Run("MR_READ_ONLY="+raw, func(t *testing.T) {
+			mode, err := parseReadOnlyMode(raw)
+			require.NoError(t, err)
+			checker := &ConditionalModelRegistryHealthChecker{
+				holder: &ModelRegistryServiceHolder{},
+			}
+			handler := platformproxy.GeneralReadinessHandlerWithReadOnly(mode, checker)
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, httptest.NewRequest(
+				http.MethodGet, "/readyz/health?format=json", nil,
+			))
+			require.Equal(t, http.StatusServiceUnavailable, rr.Code)
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			assert.Equal(t, mode, body["read_only"])
+			assert.Equal(t, platformproxy.StatusFail, body["status"])
 		})
 	}
 }
