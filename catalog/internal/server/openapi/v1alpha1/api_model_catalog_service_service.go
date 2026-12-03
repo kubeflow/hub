@@ -556,7 +556,27 @@ func skillSourceToCatalogSource(src basecatalog.PluginSource) model.CatalogSourc
 	}
 }
 
+// removeUpload closes an uploaded multipart file and deletes it. The generated
+// router copies each uploaded part into a file created with os.CreateTemp and
+// hands that file over without ever removing it, so the handler owns the
+// lifetime: closing alone leaves the file in the server's temp directory for as
+// long as the process runs.
+func removeUpload(f *os.File) {
+	if f == nil {
+		return
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+}
+
 func (m *ModelCatalogServiceAPIService) PreviewCatalogSource(ctx context.Context, configParam *os.File, pageSizeParam string, nextPageTokenParam string, filterStatusParam string, catalogDataParam *os.File) (ImplResponse, error) {
+	// Delete both uploads on every return path, including the validation
+	// failures below. The config holds whatever the caller posted, which for a
+	// Hugging Face source preview is their API key.
+	defer removeUpload(configParam)
+	defer removeUpload(catalogDataParam)
+
 	if _, err := parsePageSize(pageSizeParam); err != nil {
 		return ErrorResponse(http.StatusBadRequest, err), err
 	}
@@ -576,7 +596,6 @@ func (m *ModelCatalogServiceAPIService) PreviewCatalogSource(ctx context.Context
 		err := errors.New("config file is required")
 		return ErrorResponse(http.StatusBadRequest, err), err
 	}
-	defer func() { _ = configParam.Close() }()
 
 	configBytes, err := os.ReadFile(configParam.Name())
 	if err != nil {
@@ -586,7 +605,6 @@ func (m *ModelCatalogServiceAPIService) PreviewCatalogSource(ctx context.Context
 	// Read catalog data if provided (stateless mode)
 	var catalogDataBytes []byte
 	if catalogDataParam != nil {
-		defer func() { _ = catalogDataParam.Close() }()
 		catalogDataBytes, err = os.ReadFile(catalogDataParam.Name())
 		if err != nil {
 			return ErrorResponse(http.StatusBadRequest, fmt.Errorf("failed to read catalogData file: %w", err)), err
