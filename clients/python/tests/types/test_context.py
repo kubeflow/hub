@@ -55,3 +55,41 @@ def test_registered_model_repr():
     assert "id='123'" in str(rm)
     assert "owner='test_owner'" in str(rm)
     assert "description='test_description'" in str(rm)
+
+
+def _server_model_version(custom_properties):
+    from mr_openapi import ModelVersion as ModelVersionBaseModel
+    from mr_openapi.models.metadata_value import MetadataValue
+
+    return ModelVersionBaseModel(
+        id="1",
+        name="v1",
+        state="LIVE",
+        registered_model_id="1",
+        custom_properties={k: MetadataValue.from_dict(v) for k, v in custom_properties.items()},
+    )
+
+
+_STRUCT = {"metadataType": "MetadataStructValue", "struct_value": "eyJhIjogMX0="}
+
+
+def test_update_keeps_struct_custom_property_type():
+    """A struct property read from the server is sent back as a struct, not a string."""
+    mv = ModelVersion.from_basemodel(
+        _server_model_version({"cfg": _STRUCT, "s": {"metadataType": "MetadataStringValue", "string_value": "x"}})
+    )
+    mv.description = "changed"
+    props = mv.update().custom_properties
+    assert props["cfg"].actual_instance.metadata_type == "MetadataStructValue"
+    assert props["cfg"].actual_instance.struct_value == _STRUCT["struct_value"]
+    assert props["s"].actual_instance.metadata_type == "MetadataStringValue"
+
+
+def test_update_struct_custom_property_changed_or_removed():
+    """A struct property the user changed is sent as the new value; a removed one is not sent."""
+    mv = ModelVersion.from_basemodel(_server_model_version({"cfg": _STRUCT, "old": _STRUCT}))
+    mv.custom_properties = {"cfg": "plain"}
+    props = mv.update().custom_properties
+    assert props["cfg"].actual_instance.metadata_type == "MetadataStringValue"
+    assert props["cfg"].actual_instance.string_value == "plain"
+    assert "old" not in props

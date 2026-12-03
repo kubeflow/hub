@@ -83,7 +83,7 @@ class ModelVersion(BaseResourceModel):
             custom_properties=cls._unmap_custom_properties(source.custom_properties)
             if source.custom_properties
             else None,
-        )
+        )._keep_raw_custom_properties(source.custom_properties)
 
 
 class RegisteredModel(BaseResourceModel):
@@ -133,4 +133,4 @@ class RegisteredModel(BaseResourceModel):
             custom_properties=cls._unmap_custom_properties(source.custom_properties)
             if source.custom_properties
             else None,
-        )
+        )._keep_raw_custom_properties(source.custom_properties)
