@@ -168,6 +168,23 @@ func TestUpsertExperimentRun(t *testing.T) {
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "EndTimeSinceEpoch (1234567000) cannot be less than StartTimeSinceEpoch (1234567890)")
 	})
+
+	t.Run("conflict error when name is nil and externalId is duplicated", func(t *testing.T) {
+		first := &openapi.ExperimentRun{
+			ExternalId: new("dup-exp-run-ext-id"),
+		}
+		_, err := service.UpsertExperimentRun(first, parentExperiment.Id)
+		require.NoError(t, err)
+
+		duplicate := &openapi.ExperimentRun{
+			ExternalId: new("dup-exp-run-ext-id"),
+		}
+		result, err := service.UpsertExperimentRun(duplicate, parentExperiment.Id)
+		require.Error(t, err)
+		assert.Nil(t, result)
+		assert.ErrorIs(t, err, api.ErrConflict)
+		assert.Contains(t, err.Error(), "dup-exp-run-ext-id")
+	})
 }
 
 func TestGetExperimentRunById(t *testing.T) {
