@@ -96,10 +96,11 @@ func getSourceIDFromProperties(model models.CatalogModel) string {
 	return ""
 }
 
-// getSourceIDFromContextProperties returns the source_id property value from DB context properties.
+// getSourceIDFromContextProperties returns the source_id property value from DB context properties,
+// ignoring custom properties with the same name.
 func getSourceIDFromContextProperties(propertiesCtx []schema.ContextProperty) string {
 	for _, p := range propertiesCtx {
-		if p.Name == "source_id" && p.StringValue != nil {
+		if p.Name == "source_id" && !p.IsCustomProperty && p.StringValue != nil {
 			return *p.StringValue
 		}
 	}
@@ -193,6 +194,7 @@ func (r *CatalogModelRepositoryImpl) DeleteBySource(sourceID string) error {
 			FROM "Context"
 			INNER JOIN "ContextProperty" ON "Context".id="ContextProperty".context_id
 				AND "ContextProperty".name='source_id' AND
+				"ContextProperty".is_custom_property=false AND
 				"ContextProperty".string_value=?
 			INNER JOIN "Attribution" ON "Context".id="Attribution".context_id
 			INNER JOIN "Artifact" ON "Attribution".artifact_id="Artifact".id
@@ -205,12 +207,13 @@ func (r *CatalogModelRepositoryImpl) DeleteBySource(sourceID string) error {
 			return fmt.Errorf("unable to delete artifacts from source %q: %w", sourceID, err)
 		}
 
-		// Delete all Context records where there's a ContextProperty with name='source_id' and string_value=sourceID
+		// Delete all Context records where there's a non-custom ContextProperty with name='source_id' and string_value=sourceID
 		query := `DELETE FROM "Context" WHERE id IN (
 			SELECT "Context".id
 			FROM "Context"
 			INNER JOIN "ContextProperty" ON "Context".id="ContextProperty".context_id
 			AND "ContextProperty".name='source_id'
+			AND "ContextProperty".is_custom_property=false
 			WHERE "ContextProperty".string_value=?
 			AND "Context".type_id=?
 		)`
@@ -331,7 +334,7 @@ func applyCatalogModelListFilters(query *gorm.DB, listOptions *models.CatalogMod
 
 		joinClause := fmt.Sprintf("JOIN %s cp ON cp.context_id = %s.id", propertyTable, contextTable)
 		query = query.Joins(joinClause).
-			Where("cp.name = ? AND cp.string_value IN ?", "source_id", nonEmptySourceIDs)
+			Where("cp.name = ? AND cp.is_custom_property = ? AND cp.string_value IN ?", "source_id", false, nonEmptySourceIDs)
 	}
 
 	return query

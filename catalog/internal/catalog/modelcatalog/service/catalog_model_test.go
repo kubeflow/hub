@@ -1233,6 +1233,74 @@ func TestCatalogModelRepository(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("TestSourceID_IgnoresCollidingCustomProperty", func(t *testing.T) {
+		realSourceID := "model-real-src"
+		metadataSourceID := "model-custom-src"
+
+		savedCollide, err := repo.Save(&models.CatalogModelImpl{
+			Attributes: &models.CatalogModelAttributes{
+				Name:       new("collide-catalog-model"),
+				ExternalID: new("ext-collide"),
+			},
+			Properties: &[]dbmodels.Properties{
+				{Name: "source_id", StringValue: &realSourceID},
+			},
+			CustomProperties: &[]dbmodels.Properties{
+				{Name: "source_id", StringValue: &metadataSourceID, IsCustomProperty: true},
+			},
+		})
+		require.NoError(t, err)
+
+		artifactTypeID := getCatalogModelArtifactTypeID(t, sharedDB)
+		linkedArtifact := createTestArtifact(t, sharedDB, artifactTypeID, "collide-model-artifact")
+		createAttribution(t, sharedDB, *savedCollide.GetID(), linkedArtifact.ID)
+
+		_, err = repo.Save(&models.CatalogModelImpl{
+			Attributes: &models.CatalogModelAttributes{
+				Name: new("dup-catalog-model"),
+			},
+			Properties: &[]dbmodels.Properties{
+				{Name: "source_id", StringValue: &realSourceID},
+			},
+			CustomProperties: &[]dbmodels.Properties{
+				{Name: "source_id", StringValue: &realSourceID, IsCustomProperty: true},
+			},
+		})
+		require.NoError(t, err)
+
+		// Filtering by the custom property's source_id must not match the model.
+		result, err := repo.List(models.CatalogModelListOptions{SourceIDs: &[]string{metadataSourceID}})
+		require.NoError(t, err)
+		assert.Empty(t, result.Items)
+
+		// Filtering by the real source_id must not return duplicate rows.
+		result, err = repo.List(models.CatalogModelListOptions{SourceIDs: &[]string{realSourceID}})
+		require.NoError(t, err)
+		seen := map[int32]int{}
+		for _, item := range result.Items {
+			seen[*item.GetID()]++
+		}
+		assert.Len(t, seen, 2)
+		for id, count := range seen {
+			assert.Equal(t, 1, count, "catalog model %d appeared %d times in source_id-filtered list", id, count)
+		}
+
+		// DeleteBySource for the custom property's value must leave the model and its artifacts intact.
+		require.NoError(t, repo.DeleteBySource(metadataSourceID))
+		_, err = repo.GetByID(*savedCollide.GetID())
+		require.NoError(t, err, "model of source %q was deleted by DeleteBySource(%q)", realSourceID, metadataSourceID)
+
+		var artifactCount int64
+		err = sharedDB.Model(&schema.Artifact{}).Where("id = ?", linkedArtifact.ID).Count(&artifactCount).Error
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), artifactCount, "linked artifact should not be deleted by DeleteBySource(%q)", metadataSourceID)
+
+		// DeleteBySource for the real source_id deletes both the model and its orphaned artifact.
+		require.NoError(t, repo.DeleteBySource(realSourceID))
+		_, err = repo.GetByID(*savedCollide.GetID())
+		assert.ErrorIs(t, err, ErrCatalogModelNotFound)
+	})
+
 	t.Run("TestDeleteByIDNonExistent", func(t *testing.T) {
 		// Test deleting non-existent ID - should return NotFoundError
 		err := repo.DeleteByID(999999)
@@ -2104,4 +2172,17 @@ func TestSortValueQueryArtifactFilterPropertyIsBound(t *testing.T) {
 	stmt := query.Find(&[]schema.Context{}).Statement
 	assert.NotContains(t, stmt.SQL.String(), "pg_sleep", "filter property name must not be interpolated into SQL")
 	assert.Contains(t, stmt.Vars, payload, "filter property name should be passed as a bound parameter")
+}
+
+func TestGetSourceIDFromContextProperties_IgnoresCustomProperty(t *testing.T) {
+	props := []schema.ContextProperty{
+		{Name: "source_id", StringValue: new("custom-source"), IsCustomProperty: true},
+		{Name: "source_id", StringValue: new("real-source"), IsCustomProperty: false},
+	}
+	assert.Equal(t, "real-source", getSourceIDFromContextProperties(props))
+
+	onlyCustom := []schema.ContextProperty{
+		{Name: "source_id", StringValue: new("custom-source"), IsCustomProperty: true},
+	}
+	assert.Equal(t, "", getSourceIDFromContextProperties(onlyCustom))
 }
