@@ -445,15 +445,10 @@ func (qb *QueryBuilder) buildEntityTablePropertyCondition(db *gorm.DB, propRef *
 	}
 
 	if qb.restEntityType != "" && propRef.Name == "name" && qb.mappingFuncs.IsChildEntity(qb.restEntityType) {
-		if strValue, ok := value.(string); ok {
-			if operator == "=" {
-				operator = "LIKE"
-				value = "%:" + escapeLikePattern(strValue)
-			} else if operator == "LIKE" && !strings.Contains(strValue, ":") {
-				if !strings.HasPrefix(strValue, "%") {
-					value = "%:" + strValue
-				}
-			}
+		if operator == "LIKE" || operator == "ILIKE" {
+			value = childNameLikePattern(value)
+		} else if condition, ok := childNameCondition(column, operator, value); ok {
+			return db.Where(condition.condition, condition.args...)
 		}
 	}
 
@@ -480,15 +475,10 @@ func (qb *QueryBuilder) buildEntityTablePropertyConditionString(propRef *Propert
 	}
 
 	if qb.restEntityType != "" && propRef.Name == "name" && qb.mappingFuncs.IsChildEntity(qb.restEntityType) {
-		if strValue, ok := value.(string); ok {
-			if operator == "=" {
-				operator = "LIKE"
-				value = "%:" + escapeLikePattern(strValue)
-			} else if operator == "LIKE" && !strings.Contains(strValue, ":") {
-				if !strings.HasPrefix(strValue, "%") {
-					value = "%:" + strValue
-				}
-			}
+		if operator == "LIKE" || operator == "ILIKE" {
+			value = childNameLikePattern(value)
+		} else if condition, ok := childNameCondition(column, operator, value); ok {
+			return condition
 		}
 	}
 
@@ -770,6 +760,55 @@ func (qb *QueryBuilder) buildJSONOperatorCondition(column string, operator strin
 	default:
 		return qb.buildOperatorCondition(column, operator, value)
 	}
+}
+
+// childNameCondition builds a "=", "!=" or "IN" comparison on the name of a child
+// entity, which is stored as "<parentId>:<name>", so that it matches the part after
+// the prefix literally. It returns false for other operators and values, which are
+// compared against the stored column as is.
+func childNameCondition(column string, operator string, value any) (conditionResult, bool) {
+	switch operator {
+	case "=", "!=":
+		strValue, ok := value.(string)
+		if !ok {
+			return conditionResult{}, false
+		}
+		like := "LIKE"
+		if operator == "!=" {
+			like = "NOT LIKE"
+		}
+		return conditionResult{
+			condition: fmt.Sprintf("%s %s ?", column, like),
+			args:      []any{"%:" + escapeLikePattern(strValue)},
+		}, true
+	case "IN":
+		values, ok := value.([]any)
+		if !ok || len(values) == 0 {
+			return conditionResult{}, false
+		}
+		conditions := make([]string, len(values))
+		args := make([]any, len(values))
+		for i, v := range values {
+			strValue, ok := v.(string)
+			if !ok {
+				return conditionResult{}, false
+			}
+			conditions[i] = fmt.Sprintf("%s LIKE ?", column)
+			args[i] = "%:" + escapeLikePattern(strValue)
+		}
+		return conditionResult{condition: "(" + strings.Join(conditions, " OR ") + ")", args: args}, true
+	}
+	return conditionResult{}, false
+}
+
+// childNameLikePattern prefixes a LIKE or ILIKE pattern on the name of a child entity
+// with "%:" so that it matches the part after "<parentId>:". Patterns that contain a
+// ":" or already start with "%" are returned unchanged.
+func childNameLikePattern(value any) any {
+	if strValue, ok := value.(string); ok && !strings.Contains(strValue, ":") && !strings.HasPrefix(strValue, "%") {
+		return "%:" + strValue
+	}
+	return value
 }
 
 // escapeLikePattern escapes the LIKE metacharacters (\, %, _) in s so that it matches literally.
