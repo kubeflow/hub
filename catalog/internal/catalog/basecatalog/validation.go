@@ -41,6 +41,36 @@ func ValidateArtifactURI(uri string) error {
 	return nil
 }
 
+// ValidLinkURISchemes defines the valid URI schemes for the metadata link
+// fields a catalog entity publishes to clients (licenseLink, repositoryUrl,
+// documentationUrl, sourceCode).
+var ValidLinkURISchemes = []string{
+	"http",
+	"https",
+}
+
+// ValidateLinkURI validates that a metadata link URL uses a web scheme. The
+// catalog API declares these fields as "format: uri" and clients follow them as
+// link targets, so a value carrying a scheme such as javascript: or data: runs
+// as script in whatever renders the link, and catalog data is not trusted
+// input. Returns an error if the URL is empty, malformed, or not http/https.
+func ValidateLinkURI(uri string) error {
+	if uri == "" {
+		return fmt.Errorf("link URL cannot be empty")
+	}
+
+	parsed, err := url.Parse(uri)
+	if err != nil {
+		return fmt.Errorf("invalid link URL %q: %w", uri, err)
+	}
+
+	if !slices.Contains(ValidLinkURISchemes, parsed.Scheme) {
+		return fmt.Errorf("link URL %q has unsupported scheme %q (valid schemes: %v)", uri, parsed.Scheme, ValidLinkURISchemes)
+	}
+
+	return nil
+}
+
 // supportedOperators defines the valid operators for named query field filters
 var supportedOperators = map[string]bool{
 	"=":      true,

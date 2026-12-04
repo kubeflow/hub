@@ -390,17 +390,25 @@ func (ys *yamlMCPServer) ToMCPServerProviderRecord() MCPServerProviderRecord {
 		humanReadableLicense := basecatalog.TransformLicenseToHumanReadable(*ys.License)
 		properties = append(properties, mrmodels.NewStringProperty("license", humanReadableLicense, false))
 	}
-	if ys.LicenseLink != nil {
-		properties = append(properties, mrmodels.NewStringProperty("license_link", *ys.LicenseLink, false))
-	}
-	if ys.DocumentationUrl != nil {
-		properties = append(properties, mrmodels.NewStringProperty("documentationUrl", *ys.DocumentationUrl, false))
-	}
-	if ys.RepositoryUrl != nil {
-		properties = append(properties, mrmodels.NewStringProperty("repositoryUrl", *ys.RepositoryUrl, false))
-	}
-	if ys.SourceCode != nil {
-		properties = append(properties, mrmodels.NewStringProperty("sourceCode", *ys.SourceCode, false))
+	// All four are published to clients as link targets, so a value that is not
+	// a web URL is dropped instead of being stored.
+	for _, link := range []struct {
+		name  string
+		value *string
+	}{
+		{"license_link", ys.LicenseLink},
+		{"documentationUrl", ys.DocumentationUrl},
+		{"repositoryUrl", ys.RepositoryUrl},
+		{"sourceCode", ys.SourceCode},
+	} {
+		if link.value == nil {
+			continue
+		}
+		if err := basecatalog.ValidateLinkURI(*link.value); err != nil {
+			glog.Warningf("server %q: dropping %s: %v", ys.Name, link.name, err)
+			continue
+		}
+		properties = append(properties, mrmodels.NewStringProperty(link.name, *link.value, false))
 	}
 	if ys.Readme != nil {
 		properties = append(properties, mrmodels.NewStringProperty("readme", *ys.Readme, false))
