@@ -768,6 +768,36 @@ func TestModelVersionRepository_FilterQuery(t *testing.T) {
 		require.NotNil(t, result)
 		assert.Equal(t, 2, len(result.Items)) // pytorch (100 epochs) and tensorflow (50 epochs)
 	})
+
+	// IN infers the property type from its values, like = does.
+	for filterQuery, want := range map[string][]string{
+		`epoch_count IN (100, 25)`:            {"pytorch-model-version", "sklearn-model-version"},
+		`epoch_count IN (50)`:                 {"tensorflow-model-version"},
+		`accuracy IN (0.95, 0.89)`:            {"pytorch-model-version", "tensorflow-model-version"},
+		`framework IN ("pytorch", "sklearn")`: {"pytorch-model-version", "sklearn-model-version"},
+		`epoch_count.int_value IN (50, 25)`:   {"tensorflow-model-version", "sklearn-model-version"},
+	} {
+		t.Run("InFilter/"+filterQuery, func(t *testing.T) {
+			pageSize := int32(10)
+			result, err := modelVersionRepo.List(models.ModelVersionListOptions{
+				Pagination: models.Pagination{
+					PageSize:    &pageSize,
+					FilterQuery: &filterQuery,
+				},
+			})
+			require.NoError(t, err)
+
+			var got []string
+			for _, item := range result.Items {
+				got = append(got, *item.GetAttributes().Name)
+			}
+			var expected []string
+			for _, name := range want {
+				expected = append(expected, fmt.Sprintf("%d:%s", *savedRegisteredModel.GetID(), name))
+			}
+			assert.ElementsMatch(t, expected, got)
+		})
+	}
 }
 
 func TestModelVersionRepository_FilterQueryNameIsLiteral(t *testing.T) {

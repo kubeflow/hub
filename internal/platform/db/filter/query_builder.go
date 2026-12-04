@@ -362,7 +362,7 @@ func (qb *QueryBuilder) buildLeafConditionString(expr *FilterExpression) conditi
 }
 
 func (qb *QueryBuilder) inferValueTypeFromInterface(value any) string {
-	switch value.(type) {
+	switch v := value.(type) {
 	case string:
 		return StringValueType
 	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
@@ -371,9 +371,34 @@ func (qb *QueryBuilder) inferValueTypeFromInterface(value any) string {
 		return DoubleValueType
 	case bool:
 		return BoolValueType
+	case []any:
+		return qb.inferValueTypeFromList(v)
 	default:
 		return StringValueType
 	}
+}
+
+// inferValueTypeFromList infers the value type of an IN list from its elements, so that
+// IN compares the same column as = would for each value. A list mixing integers and
+// floats is treated as integers, which are compared against both int_value and
+// double_value.
+func (qb *QueryBuilder) inferValueTypeFromList(values []any) string {
+	if len(values) == 0 {
+		return StringValueType
+	}
+	listType := ""
+	for _, v := range values {
+		elemType := qb.inferValueTypeFromInterface(v)
+		switch {
+		case listType == "" || listType == elemType:
+			listType = elemType
+		case (listType == IntValueType && elemType == DoubleValueType) || (listType == DoubleValueType && elemType == IntValueType):
+			listType = IntValueType
+		default:
+			return StringValueType
+		}
+	}
+	return listType
 }
 
 func (qb *QueryBuilder) buildPropertyCondition(db *gorm.DB, propRef *PropertyReference, operator string, value any) *gorm.DB {
