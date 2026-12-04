@@ -22,9 +22,16 @@ const setupMocks = () => {
     data: [{ metadata: { name: NAMESPACE } }],
   });
   cy.intercept('GET', '/model-registry/api/v1/user', userMock);
-  cy.intercept('GET', '/model-registry/api/v1/settings/mcp_catalog/source_configs', {
-    data: { catalogs: [] },
-  });
+  cy.intercept(
+    { method: 'GET', pathname: '/model-registry/api/v1/settings/mcp_catalog/source_configs' },
+    { data: { catalogs: [] } },
+  ).as('getMcpSourceConfigs');
+  cy.intercept('GET', '**/model_catalog/sources*', {
+    data: { items: [], size: 0, pageSize: 10, nextPageToken: '' },
+  }).as('getMcpSources');
+  cy.intercept('DELETE', '**/settings/mcp_catalog/source_config/*/status*', {
+    data: null,
+  }).as('clearMcpSourceStatus');
 };
 
 const interceptSourceConfig = (id: string, overrides: Partial<McpCatalogSourceConfig> = {}) => {
@@ -370,12 +377,15 @@ describe('MCP Manage Source Page - Add Source Mode', () => {
       }).as('addMcpSourceSuccess');
 
       mcpManageSourcePage.visitAddSource();
+      cy.wait(['@getMcpSourceConfigs', '@getMcpSources']);
       mcpManageSourcePage.fillSourceName('New Source');
       mcpManageSourcePage.fillYamlContent('source: test');
 
       mcpManageSourcePage.findSubmitButton().click();
       cy.wait('@addMcpSourceSuccess');
+      cy.wait(['@getMcpSourceConfigs', '@getMcpSources']);
       mcpCatalogSettings.findHeading();
+      cy.get('@clearMcpSourceStatus.all').should('have.length', 0);
     });
 
     it('should show error alert when submission fails', () => {
@@ -633,7 +643,7 @@ describe('MCP Manage Source Page - Manage Source Mode', () => {
       cy.findByTestId('mcp-catalog-yaml-file').should('not.exist');
     });
 
-    it('should navigate to settings page after successful update', () => {
+    it('should clear status before updating and navigate to settings after success', () => {
       interceptSourceConfig('mcp_source_2', { name: 'MCP Source 2' });
 
       cy.intercept('PATCH', '/model-registry/api/v1/settings/mcp_catalog/source_configs/*', {
@@ -642,9 +652,36 @@ describe('MCP Manage Source Page - Manage Source Mode', () => {
       }).as('updateSuccess');
 
       mcpManageSourcePage.visitManageSource('mcp_source_2');
+      cy.wait(['@getMcpSourceConfigs', '@getMcpSources']);
       mcpManageSourcePage.findSubmitButton().click();
+      cy.wait('@clearMcpSourceStatus')
+        .its('request.url')
+        .should('include', '/source_config/mcp_source_2/status');
       cy.wait('@updateSuccess');
+      cy.wait(['@getMcpSourceConfigs', '@getMcpSources']);
       mcpCatalogSettings.findHeading();
+    });
+
+    it('should abort the update and stay on the form when status clearing fails', () => {
+      interceptSourceConfig('mcp_source_2', { name: 'MCP Source 2' });
+      cy.intercept('PATCH', '/model-registry/api/v1/settings/mcp_catalog/source_configs/*', {
+        data: mockMcpCatalogSourceConfig({ id: 'mcp_source_2', isDefault: false }),
+      }).as('updateMcpSource');
+      cy.intercept('DELETE', '**/settings/mcp_catalog/source_config/mcp_source_2/status*', {
+        statusCode: 500,
+        body: { error: { code: '500', message: 'Could not clear source status' } },
+      }).as('clearMcpSourceStatusFail');
+
+      mcpManageSourcePage.visitManageSource('mcp_source_2');
+      cy.wait(['@getMcpSourceConfigs', '@getMcpSources']);
+      mcpManageSourcePage.findSubmitButton().click();
+
+      cy.wait('@clearMcpSourceStatusFail');
+
+      cy.contains('Failed to save source').should('be.visible');
+      cy.location('pathname').should('eq', '/mcp-catalog-settings/manage-source/mcp_source_2');
+      mcpManageSourcePage.findSubmitButton().should('be.enabled');
+      cy.get('@updateMcpSource.all').should('have.length', 0);
     });
 
     it('should show error when update fails', () => {
@@ -657,6 +694,7 @@ describe('MCP Manage Source Page - Manage Source Mode', () => {
 
       mcpManageSourcePage.visitManageSource('mcp_source_2');
       mcpManageSourcePage.findSubmitButton().click();
+      cy.wait('@clearMcpSourceStatus');
       cy.wait('@updateFail');
       cy.contains('Failed to save source').should('exist');
     });
@@ -774,7 +812,116 @@ describe('MCP Catalog Source Configs Table', () => {
     });
   });
 
+  describe('Enable source toggle', () => {
+    it('should clear status before toggling and refresh configs and statuses after success', () => {
+      const source = mockMcpCatalogSourceConfig({
+        id: 'toggle-source',
+        name: 'Toggle Source',
+        isDefault: false,
+        enabled: false,
+      });
+      cy.intercept('GET', '**/settings/mcp_catalog/source_configs*', {
+        data: mockMcpCatalogSourceConfigList({ catalogs: [source] }),
+      }).as('getToggleSourceConfigs');
+      cy.intercept('PATCH', '**/settings/mcp_catalog/source_configs/toggle-source*', {
+        data: { ...source, enabled: true },
+      }).as('toggleMcpSource');
+
+      mcpCatalogSettings.visit();
+      cy.wait(['@getToggleSourceConfigs', '@getMcpSources']);
+      cy.intercept('GET', '**/settings/mcp_catalog/source_configs*', {
+        data: mockMcpCatalogSourceConfigList({ catalogs: [{ ...source, enabled: true }] }),
+      }).as('refreshToggleSourceConfigs');
+
+      cy.findByTestId('mcp-enable-toggle-toggle-source').parent('label').click();
+
+      cy.wait('@clearMcpSourceStatus')
+        .its('request.url')
+        .should('include', '/source_config/toggle-source/status');
+      cy.wait('@toggleMcpSource')
+        .its('request.body')
+        .should('deep.equal', {
+          data: { enabled: true },
+        });
+      cy.wait(['@refreshToggleSourceConfigs', '@getMcpSources']);
+      cy.findByTestId('mcp-enable-toggle-toggle-source').should('be.checked');
+    });
+
+    it('should abort the toggle and show an error when status clearing fails', () => {
+      const source = mockMcpCatalogSourceConfig({
+        id: 'toggle-source',
+        name: 'Toggle Source',
+        isDefault: false,
+        enabled: false,
+      });
+
+      cy.intercept('GET', '**/settings/mcp_catalog/source_configs*', {
+        data: mockMcpCatalogSourceConfigList({ catalogs: [source] }),
+      }).as('getToggleSourceConfigs');
+
+      cy.intercept('PATCH', '**/settings/mcp_catalog/source_configs/toggle-source*', {
+        data: { ...source, enabled: true },
+      }).as('toggleMcpSource');
+
+      cy.intercept('DELETE', '**/settings/mcp_catalog/source_config/toggle-source/status*', {
+        statusCode: 500,
+        body: { error: { code: '500', message: 'Could not clear source status' } },
+      }).as('clearMcpSourceStatusFail');
+
+      mcpCatalogSettings.visit();
+
+      cy.wait(['@getToggleSourceConfigs', '@getMcpSources']);
+      cy.findByTestId('mcp-enable-toggle-toggle-source').should('not.be.checked');
+
+      cy.findByTestId('mcp-enable-toggle-toggle-source').parent('label').click();
+
+      cy.wait('@clearMcpSourceStatusFail');
+
+      mcpCatalogSettings
+        .findToggleAlert()
+        .should('be.visible')
+        .and('contain.text', 'Error enabling/disabling source Toggle Source');
+      cy.findByTestId('mcp-enable-toggle-toggle-source').should('not.be.checked').and('be.enabled');
+      cy.get('@toggleMcpSource.all').should('have.length', 0);
+    });
+  });
+
   describe('Delete functionality', () => {
+    it('should refresh configs and statuses after deletion without clearing status', () => {
+      const mockData = mockMcpCatalogSourceConfigList({
+        catalogs: [
+          mockMcpCatalogSourceConfig({
+            id: 'deletable-source',
+            name: 'Deletable Source',
+            isDefault: false,
+          }),
+        ],
+      });
+      cy.intercept('GET', '**/settings/mcp_catalog/source_configs*', {
+        data: mockData,
+      }).as('getDeletableSourceConfigs');
+      cy.intercept('DELETE', '**/settings/mcp_catalog/source_configs/deletable-source*', {
+        data: null,
+      }).as('deleteMcpSource');
+
+      mcpCatalogSettings.visit();
+      cy.wait(['@getDeletableSourceConfigs', '@getMcpSources']);
+      cy.intercept('GET', '**/settings/mcp_catalog/source_configs*', {
+        data: { catalogs: [] },
+      }).as('refreshDeletedSourceConfigs');
+
+      mcpCatalogSettings.getRow('Deletable Source').findKebab().click();
+      cy.findByRole('menuitem', { name: /delete source/i }).click();
+      cy.findByTestId('delete-modal-input').type('Deletable Source');
+      cy.findByTestId('delete-modal-confirm-button').click();
+
+      cy.wait('@deleteMcpSource');
+      cy.wait(['@refreshDeletedSourceConfigs', '@getMcpSources']);
+      mcpCatalogSettings.shouldBeEmpty();
+      cy.findByTestId('mcp-delete-source-modal').should('not.exist');
+      cy.get('@clearMcpSourceStatus.all').should('have.length', 0);
+    });
+
     it('should open delete modal when clicking Delete source from kebab menu', () => {
       const mockData = mockMcpCatalogSourceConfigList({
         catalogs: [
@@ -857,6 +1004,113 @@ describe('MCP Catalog Source Configs Table', () => {
       mcpCatalogSettings.visit();
       const row = mcpCatalogSettings.getRow('Error Source');
       row.find().should('contain', 'Failed');
+    });
+  });
+
+  describe('Clear-before-save ordering', () => {
+    (['edit', 'enable'] as const).forEach((action) => {
+      it(`waits for status clearing before ${action} and preserves the new validation result`, () => {
+        const id = 'reload-race-source';
+        const updatedName = 'Updated race source';
+        let source = mockMcpCatalogSourceConfig({
+          id,
+          name: 'Race source',
+          isDefault: false,
+          enabled: action === 'edit',
+          yaml: 'mcp_servers:\n  - name: Example',
+        });
+        let status: string | undefined = action === 'edit' ? 'error' : 'disabled';
+        let finishClear: (() => void) | undefined;
+
+        cy.intercept(
+          {
+            method: 'GET',
+            pathname: '/model-registry/api/v1/settings/mcp_catalog/source_configs',
+          },
+          (req) => {
+            req.reply({
+              data: mockMcpCatalogSourceConfigList({ catalogs: [source] }),
+            });
+          },
+        ).as('raceConfigs');
+
+        cy.intercept('GET', `**/settings/mcp_catalog/source_configs/${id}*`, (req) => {
+          req.reply({ data: source });
+        });
+
+        cy.intercept('GET', '**/model_catalog/sources*', (req) => {
+          req.reply({
+            data: {
+              items: [
+                {
+                  id,
+                  name: source.name,
+                  enabled: source.enabled,
+                  ...(status ? { status } : {}),
+                },
+              ],
+              size: 1,
+              pageSize: 10,
+              nextPageToken: '',
+            },
+          });
+        }).as('raceSources');
+
+        cy.intercept('PATCH', `**/settings/mcp_catalog/source_configs/${id}*`, (req) => {
+          expect(status, 'previous status was cleared before PATCH').to.equal(undefined);
+          source = { ...source, ...req.body.data };
+
+          // Model the loader publishing its result before PATCH resolves.
+          status = 'available';
+          req.reply({ data: source });
+        }).as('raceSave');
+
+        cy.intercept(
+          'DELETE',
+          `**/settings/mcp_catalog/source_config/${id}/status*`,
+          (req) =>
+            new Cypress.Promise<void>((resolve) => {
+              // Keep clearing in flight to verify PATCH waits for completion.
+              finishClear = () => {
+                status = undefined;
+                req.reply({ data: null });
+                resolve();
+              };
+            }),
+        ).as('raceClear');
+
+        if (action === 'edit') {
+          mcpManageSourcePage.visitManageSource(id);
+        } else {
+          mcpCatalogSettings.visit();
+        }
+        cy.wait(['@raceConfigs', '@raceSources']);
+
+        if (action === 'edit') {
+          mcpManageSourcePage.findNameInput().clear().type(updatedName);
+          mcpManageSourcePage.findSubmitButton().click();
+        } else {
+          cy.findByTestId(`mcp-enable-toggle-${id}`).parent('label').click();
+        }
+
+        cy.wrap(null).should(() => {
+          expect(finishClear, 'status clear request started').to.be.a('function');
+        });
+        cy.get('@raceSave.all').should('have.length', 0);
+        if (action === 'edit') {
+          mcpManageSourcePage.findSubmitButton().should('be.disabled');
+        } else {
+          cy.findByTestId(`mcp-enable-toggle-${id}`).should('be.disabled');
+        }
+        cy.then(() => finishClear?.());
+        cy.wait(['@raceClear', '@raceSave']);
+        cy.wait('@raceSources').its('response.body.data.items.0.status').should('eq', 'available');
+
+        mcpCatalogSettings
+          .getRow(action === 'edit' ? updatedName : 'Race source')
+          .find()
+          .should('contain.text', 'Ready');
+      });
     });
   });
 });
