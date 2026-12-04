@@ -155,8 +155,13 @@ func (p *ModelRegistryProvider) parseModelVersion(storageUri string) (string, *s
 		return "", nil, ErrInvalidMRURI
 	}
 
-	// Check if the first token is the host and remove it so that we reduce cases (3) and (4) to (1) and (2)
-	if len(tokens) >= 2 && p.Client.GetConfig().Host == tokens[0] {
+	// Remove the host so that we reduce cases (3) and (4) to (1) and (2). Three tokens can only be
+	// case (4), even when ?namespace= points the client at another host.
+	// With two tokens, the first one is the host only if the client points at it.
+	if len(tokens) == 3 || (len(tokens) == 2 && p.Client.GetConfig().Host == tokens[0]) {
+		if tokens[0] == "" {
+			return "", nil, ErrInvalidMRURI
+		}
 		tokens = tokens[1:]
 	}
 
