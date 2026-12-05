@@ -83,7 +83,6 @@ func (r *InferenceServiceController) OverrideHTTPClient(client *http.Client) {
 func (r *InferenceServiceController) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	mrNamespace := r.defaultModelRegistryNamespace
 	mrIs := &openapi.InferenceService{}
-	mrApiCtx := context.Background()
 
 	// Initialize logger format
 	log := r.log.WithValues("InferenceService", req.Name, "namespace", req.Namespace)
@@ -135,10 +134,10 @@ func (r *InferenceServiceController) Reconcile(ctx context.Context, req ctrl.Req
 			if err != nil {
 				log.Info("Model Registry service unavailable during deletion, skipping state update", "error", err)
 			} else if mrIsvcId, ok := isvc.Labels[r.inferenceServiceIDLabel]; ok {
-				mrIs, _, getErr := mrApi.ModelRegistryServiceAPI.GetInferenceService(mrApiCtx, mrIsvcId).Execute()
+				mrIs, _, getErr := mrApi.ModelRegistryServiceAPI.GetInferenceService(ctx, mrIsvcId).Execute()
 				if getErr != nil {
 					log.Info("Unable to fetch InferenceService from Model Registry during deletion", "mrIsvcId", mrIsvcId, "error", getErr)
-				} else if err := r.onDeletion(mrApiCtx, mrApi, log, mrIs); err != nil {
+				} else if err := r.onDeletion(ctx, mrApi, log, mrIs); err != nil {
 					log.Error(err, "Failed to update DesiredState to UNDEPLOYED, proceeding with finalizer removal")
 				}
 			}
@@ -182,7 +181,7 @@ func (r *InferenceServiceController) Reconcile(ctx context.Context, req ctrl.Req
 	}
 
 	// Retrieve or create the ServingEnvironment associated to the current namespace
-	servingEnvironment, err := r.getOrCreateServingEnvironment(mrApiCtx, log, mrApi, req.Namespace)
+	servingEnvironment, err := r.getOrCreateServingEnvironment(ctx, log, mrApi, req.Namespace)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -190,7 +189,7 @@ func (r *InferenceServiceController) Reconcile(ctx context.Context, req ctrl.Req
 	if okMrIsvcId {
 		// Retrieve the IS from model registry using the id
 		log.Info("Retrieving model registry InferenceService by id", "mrIsvcId", mrIsvcId)
-		mrIs, _, err = mrApi.ModelRegistryServiceAPI.GetInferenceService(mrApiCtx, mrIsvcId).Execute()
+		mrIs, _, err = mrApi.ModelRegistryServiceAPI.GetInferenceService(ctx, mrIsvcId).Execute()
 		if err != nil {
 			return ctrl.Result{}, fmt.Errorf("unable to find InferenceService with id %s in model registry: %w", mrIsvcId, err)
 		}
@@ -200,7 +199,7 @@ func (r *InferenceServiceController) Reconcile(ctx context.Context, req ctrl.Req
 		urlAreDiff := r.checkURLDiff(isvc, mrCurrentIvcUrl)
 		if urlAreDiff {
 			err := r.updateMRInferenceService(
-				mrApiCtx,
+				ctx,
 				log,
 				mrApi,
 				isvc,
@@ -213,7 +212,7 @@ func (r *InferenceServiceController) Reconcile(ctx context.Context, req ctrl.Req
 
 	} else if okRegisteredModelId {
 		// No corresponding InferenceService in model registry, create new one
-		mrIs, err = r.createMRInferenceService(mrApiCtx, log, mrApi, isvc, *servingEnvironment.Id, registeredModelId, modelVersionId)
+		mrIs, err = r.createMRInferenceService(ctx, log, mrApi, isvc, *servingEnvironment.Id, registeredModelId, modelVersionId)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
