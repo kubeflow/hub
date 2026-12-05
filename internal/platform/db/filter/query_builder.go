@@ -362,7 +362,7 @@ func (qb *QueryBuilder) buildLeafConditionString(expr *FilterExpression) conditi
 }
 
 func (qb *QueryBuilder) inferValueTypeFromInterface(value any) string {
-	switch value.(type) {
+	switch v := value.(type) {
 	case string:
 		return StringValueType
 	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
@@ -371,6 +371,13 @@ func (qb *QueryBuilder) inferValueTypeFromInterface(value any) string {
 		return DoubleValueType
 	case bool:
 		return BoolValueType
+	case []any:
+		for _, elem := range v {
+			if elem != nil {
+				return qb.inferValueTypeFromInterface(elem)
+			}
+		}
+		return StringValueType
 	default:
 		return StringValueType
 	}
@@ -698,7 +705,7 @@ func (qb *QueryBuilder) buildOperatorCondition(column string, operator string, v
 	switch operator {
 	case "=":
 		return conditionResult{condition: fmt.Sprintf("%s = ?", column), args: []any{value}}
-	case "!=":
+	case "!=", "<>":
 		return conditionResult{condition: fmt.Sprintf("%s != ?", column), args: []any{value}}
 	case ">":
 		return conditionResult{condition: fmt.Sprintf("%s > ?", column), args: []any{value}}
@@ -765,7 +772,7 @@ func (qb *QueryBuilder) buildJSONOperatorCondition(column string, operator strin
 		fallthrough
 	case "=":
 		return conditionResult{condition: fmt.Sprintf("%s IS JSON ARRAY AND %s::jsonb ? array[?]", column, column), args: []any{gorm.Expr("?|"), value}}
-	case "!=":
+	case "!=", "<>":
 		return conditionResult{condition: fmt.Sprintf("%s IS NOT JSON ARRAY OR NOT %s::jsonb ? array[?]", column, column), args: []any{gorm.Expr("?|"), value}}
 	default:
 		return qb.buildOperatorCondition(column, operator, value)
