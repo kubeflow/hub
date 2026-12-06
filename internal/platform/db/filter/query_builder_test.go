@@ -47,3 +47,27 @@ func TestArrayValueMembershipQuery(t *testing.T) {
 		})
 	}
 }
+
+func TestInListValueTypeInference(t *testing.T) {
+	tests := []struct {
+		filter string
+		want   string
+	}{
+		{filter: `epochs IN (100, 50)`, want: IntValueType},
+		{filter: `accuracy IN (0.95, 0.89)`, want: DoubleValueType},
+		{filter: `accuracy IN (1, 0.5)`, want: IntValueType},
+		{filter: `framework IN ("pytorch", "sklearn")`, want: StringValueType},
+		{filter: `flag IN (true, false)`, want: BoolValueType},
+		{filter: `mixed IN (1, "one")`, want: StringValueType},
+	}
+	for _, tt := range tests {
+		t.Run(tt.filter, func(t *testing.T) {
+			expr, err := Parse(tt.filter)
+			require.NoError(t, err)
+			qb := &QueryBuilder{entityType: EntityTypeContext}
+			ref := qb.BuildPropertyReference(expr)
+			assert.True(t, ref.IsCustom)
+			assert.Equal(t, tt.want, ref.ValueType)
+		})
+	}
+}
