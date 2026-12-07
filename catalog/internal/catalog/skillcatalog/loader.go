@@ -240,6 +240,16 @@ func NewSkillLoader(services Services, state basecatalog.LoaderState, opts ...Lo
 	return l
 }
 
+// UpdateServices replaces the loader's repository references after a database
+// reconnect. Safe to call from the OnBecomeLeader callback: the elector
+// drains all previous leader callbacks before invoking a new one, so this
+// always runs before NotifyLeader starts any leader-mode loading.
+func (l *SkillLoader) UpdateServices(services Services) {
+	l.termMu.Lock()
+	defer l.termMu.Unlock()
+	l.services = services
+}
+
 func (l *SkillLoader) ParseAllConfigs() error {
 	glog.Info("Initializing skill loader - parsing configs")
 	for _, path := range l.state.Paths() {

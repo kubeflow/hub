@@ -44,6 +44,14 @@ func NewAgentLoader(services Services, state basecatalog.LoaderState) *AgentLoad
 	}
 }
 
+// UpdateServices replaces the loader's repository references after a database
+// reconnect. Safe to call from the OnBecomeLeader callback: the elector
+// drains all previous leader callbacks before invoking a new one, so this
+// always runs before NotifyLeader starts any leader-mode loading.
+func (l *AgentLoader) UpdateServices(services Services) {
+	l.services = services
+}
+
 func (l *AgentLoader) ParseAllConfigs() error {
 	glog.Infof("Initializing %s loader - parsing configs", "agent")
 

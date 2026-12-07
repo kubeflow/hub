@@ -17,6 +17,8 @@ import (
 	"github.com/kubeflow/hub/internal/platform/datastore"
 )
 
+var _ plugin.Reconnectable = (*Plugin)(nil)
+
 type Plugin struct {
 	*plugin.PluginBase
 	loader    *skillcatalog.SkillLoader
@@ -28,7 +30,6 @@ func (p *Plugin) Name() string                   { return "skill" }
 func (p *Plugin) Version() string                { return "v1" }
 func (p *Plugin) Description() string            { return "Skill catalog" }
 func (p *Plugin) BasePath() string               { return "/api/skill_catalog/v1" }
-func (p *Plugin) Healthy() bool                  { return true }
 func (p *Plugin) Migrations() []plugin.Migration { return nil }
 
 func (p *Plugin) DatastoreEntries() []plugin.DatastoreEntry {
@@ -45,12 +46,16 @@ func (p *Plugin) DatastoreEntries() []plugin.DatastoreEntry {
 	}
 }
 
-func (p *Plugin) Init(_ context.Context, cfg plugin.Config) error {
-	p.services = skillcatalog.Services{
-		SkillRepository:           plugin.GetRepo[skillmodels.SkillRepository](cfg.RepoSet),
-		CatalogSourceRepository:   plugin.GetRepo[models.CatalogSourceRepository](cfg.RepoSet),
-		PropertyOptionsRepository: plugin.GetRepo[models.PropertyOptionsRepository](cfg.RepoSet),
+func buildSkillServices(repoSet datastore.RepoSet) skillcatalog.Services {
+	return skillcatalog.Services{
+		SkillRepository:           plugin.GetRepo[skillmodels.SkillRepository](repoSet),
+		CatalogSourceRepository:   plugin.GetRepo[models.CatalogSourceRepository](repoSet),
+		PropertyOptionsRepository: plugin.GetRepo[models.PropertyOptionsRepository](repoSet),
 	}
+}
+
+func (p *Plugin) Init(_ context.Context, cfg plugin.Config) error {
+	p.services = buildSkillServices(cfg.RepoSet)
 
 	base := basecatalog.NewBaseLoader(cfg.ConfigPaths)
 
@@ -88,6 +93,12 @@ func (p *Plugin) Init(_ context.Context, cfg plugin.Config) error {
 		},
 	})
 
+	return nil
+}
+
+func (p *Plugin) Reconnect(_ context.Context, cfg plugin.Config) error {
+	p.services = buildSkillServices(cfg.RepoSet)
+	p.loader.UpdateServices(p.services)
 	return nil
 }
 
