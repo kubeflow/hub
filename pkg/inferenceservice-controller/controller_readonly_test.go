@@ -31,8 +31,7 @@ const (
 	readOnlyTestISVCIDLabel = "modelregistry.kubeflow.org/inference-service-id"
 	readOnlyTestFinalizer   = "modelregistry.kubeflow.org/finalizer"
 
-	newReadOnlyPayload    = `{"code":"ReadOnly","message":"Model Registry is running in read-only mode."}`
-	legacyReadOnlyPayload = `{"code":"Forbidden","message":"Model Registry is running in read-only mode."}`
+	readOnlyPayload       = `{"code":"ReadOnly","message":"Model Registry is running in read-only mode."}`
 	ordinaryForbiddenBody = `{"code":"Forbidden","message":"permission denied"}`
 
 	readOnlyTestISVCURL = "http://isvc.user-ns.example.com"
@@ -109,10 +108,16 @@ func (f *fakeRegistry) resetRequests() {
 	f.requests = nil
 }
 
+// writeBody writes s to w, ignoring the write error: the fake registry only
+// serves tests, and errcheck flags an unchecked fmt.Fprint.
+func writeBody(w http.ResponseWriter, s string) {
+	_, _ = fmt.Fprint(w, s)
+}
+
 func (f *fakeRegistry) rejectWrite(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusForbidden)
-	fmt.Fprint(w, f.writePayload)
+	writeBody(w, f.writePayload)
 }
 
 func (f *fakeRegistry) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -128,56 +133,56 @@ func (f *fakeRegistry) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == "/api/model_registry/v1alpha3/serving_environment":
 		if f.servingEnvFail {
 			w.WriteHeader(http.StatusInternalServerError)
-			fmt.Fprint(w, `{"code":"Internal","message":"serving environment routes must not be called"}`)
+			writeBody(w, `{"code":"Internal","message":"serving environment routes must not be called"}`)
 			return
 		}
 		if f.servingEnvFound {
-			fmt.Fprint(w, `{"name":"user-ns","id":"7"}`)
+			writeBody(w, `{"name":"user-ns","id":"7"}`)
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
-		fmt.Fprint(w, `{"code":"Not Found","message":"entity not found"}`)
+		writeBody(w, `{"code":"Not Found","message":"entity not found"}`)
 
 	case r.Method == http.MethodPost && r.URL.Path == "/api/model_registry/v1alpha3/serving_environments":
 		if f.servingEnvFail {
 			w.WriteHeader(http.StatusInternalServerError)
-			fmt.Fprint(w, `{"code":"Internal","message":"serving environment routes must not be called"}`)
+			writeBody(w, `{"code":"Internal","message":"serving environment routes must not be called"}`)
 			return
 		}
 		if !f.writable {
 			f.rejectWrite(w)
 			return
 		}
-		fmt.Fprint(w, `{"name":"user-ns","id":"7"}`)
+		writeBody(w, `{"name":"user-ns","id":"7"}`)
 
 	case r.Method == http.MethodGet && r.URL.Path == "/api/model_registry/v1alpha3/inference_service":
 		if f.findISvcFound {
-			fmt.Fprint(w, readOnlyTestMRISvc)
+			writeBody(w, readOnlyTestMRISvc)
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
-		fmt.Fprint(w, `{"code":"Not Found","message":"entity not found"}`)
+		writeBody(w, `{"code":"Not Found","message":"entity not found"}`)
 
 	case r.Method == http.MethodGet && r.URL.Path == "/api/model_registry/v1alpha3/inference_services/"+f.mrISvcID:
-		fmt.Fprint(w, readOnlyTestMRISvc)
+		writeBody(w, readOnlyTestMRISvc)
 
 	case r.Method == http.MethodPost && r.URL.Path == "/api/model_registry/v1alpha3/inference_services":
 		if !f.writable {
 			f.rejectWrite(w)
 			return
 		}
-		fmt.Fprint(w, `{"id":"99","name":"isvc/fixed-uid","registeredModelId":"1","servingEnvironmentId":"7"}`)
+		writeBody(w, `{"id":"99","name":"isvc/fixed-uid","registeredModelId":"1","servingEnvironmentId":"7"}`)
 
 	case r.Method == http.MethodPatch && r.URL.Path == "/api/model_registry/v1alpha3/inference_services/"+f.mrISvcID:
 		if !f.writable {
 			f.rejectWrite(w)
 			return
 		}
-		fmt.Fprint(w, readOnlyTestMRISvc)
+		writeBody(w, readOnlyTestMRISvc)
 
 	default:
 		w.WriteHeader(http.StatusNotFound)
-		fmt.Fprintf(w, `{"code":"Not Found","message":"unexpected %s %s"}`, r.Method, r.URL.Path)
+		writeBody(w, fmt.Sprintf(`{"code":"Not Found","message":"unexpected %s %s"}`, r.Method, r.URL.Path))
 	}
 }
 
@@ -342,24 +347,16 @@ func TestReadOnlyReconcile(t *testing.T) {
 		existingID bool
 	}{
 		{
-			name:         "missing serving environment, new payload",
-			writePayload: newReadOnlyPayload,
+			name:         "missing serving environment",
+			writePayload: readOnlyPayload,
 			setup:        func(f *fakeRegistry) { f.servingEnvFound = false },
 			isvc:         func() *kservev1beta1.InferenceService { return readOnlyISVC("", nil) },
 			expectWrite:  "POST /api/model_registry/v1alpha3/serving_environments",
 			existingID:   false,
 		},
 		{
-			name:         "missing serving environment, legacy payload",
-			writePayload: legacyReadOnlyPayload,
-			setup:        func(f *fakeRegistry) { f.servingEnvFound = false },
-			isvc:         func() *kservev1beta1.InferenceService { return readOnlyISVC("", nil) },
-			expectWrite:  "POST /api/model_registry/v1alpha3/serving_environments",
-			existingID:   false,
-		},
-		{
-			name:         "missing registry inference service, new payload",
-			writePayload: newReadOnlyPayload,
+			name:         "missing registry inference service",
+			writePayload: readOnlyPayload,
 			setup: func(f *fakeRegistry) {
 				f.servingEnvFound = true
 				f.findISvcFound = false
@@ -369,30 +366,8 @@ func TestReadOnlyReconcile(t *testing.T) {
 			existingID:  false,
 		},
 		{
-			name:         "missing registry inference service, legacy payload",
-			writePayload: legacyReadOnlyPayload,
-			setup: func(f *fakeRegistry) {
-				f.servingEnvFound = true
-				f.findISvcFound = false
-			},
-			isvc:        func() *kservev1beta1.InferenceService { return readOnlyISVC("", nil) },
-			expectWrite: "POST /api/model_registry/v1alpha3/inference_services",
-			existingID:  false,
-		},
-		{
-			name:         "changed url, new payload",
-			writePayload: newReadOnlyPayload,
-			setup: func(f *fakeRegistry) {
-				f.servingEnvFound = true
-				f.mrISvcID = "42"
-			},
-			isvc:        func() *kservev1beta1.InferenceService { return readOnlyISVC("42", nil) },
-			expectWrite: "PATCH /api/model_registry/v1alpha3/inference_services/42",
-			existingID:  true,
-		},
-		{
-			name:         "changed url, legacy payload",
-			writePayload: legacyReadOnlyPayload,
+			name:         "changed url",
+			writePayload: readOnlyPayload,
 			setup: func(f *fakeRegistry) {
 				f.servingEnvFound = true
 				f.mrISvcID = "42"
@@ -437,7 +412,7 @@ func TestReadOnlyReconcile(t *testing.T) {
 }
 
 func TestReadOnlyReconcileUnchangedURL(t *testing.T) {
-	registry := &fakeRegistry{servingEnvFound: true, mrISvcID: "42", writePayload: newReadOnlyPayload}
+	registry := &fakeRegistry{servingEnvFound: true, mrISvcID: "42", writePayload: readOnlyPayload}
 
 	isvc := readOnlyISVC("42", func(isvc *kservev1beta1.InferenceService) {
 		// Match the URL stored in the registry so no update is needed.
@@ -491,7 +466,7 @@ func TestReadOnlyReconcileReadFailure(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusInternalServerError} {
 		t.Run(fmt.Sprintf("GET returns %d", status), func(t *testing.T) {
 			registry := &fakeRegistry{
-				writePayload:   newReadOnlyPayload,
+				writePayload:   readOnlyPayload,
 				readFailStatus: status,
 			}
 
@@ -519,52 +494,48 @@ func TestReadOnlyReconcileReadFailure(t *testing.T) {
 }
 
 func TestReadOnlyReconcileDeletion(t *testing.T) {
-	for name, payload := range map[string]string{"new payload": newReadOnlyPayload, "legacy payload": legacyReadOnlyPayload} {
-		t.Run(name, func(t *testing.T) {
-			registry := &fakeRegistry{
-				writePayload:    payload,
-				servingEnvFound: true,
-				mrISvcID:        "42",
-			}
+	registry := &fakeRegistry{
+		writePayload:    readOnlyPayload,
+		servingEnvFound: true,
+		mrISvcID:        "42",
+	}
 
-			now := metav1.Now()
-			isvc := readOnlyISVC("42", func(isvc *kservev1beta1.InferenceService) {
-				isvc.Finalizers = []string{readOnlyTestFinalizer}
-				isvc.DeletionTimestamp = &now
-			})
+	now := metav1.Now()
+	isvc := readOnlyISVC("42", func(isvc *kservev1beta1.InferenceService) {
+		isvc.Finalizers = []string{readOnlyTestFinalizer}
+		isvc.DeletionTimestamp = &now
+	})
 
-			fixture := newReadOnlyFixture(t, isvc, registry, interceptor.Funcs{})
+	fixture := newReadOnlyFixture(t, isvc, registry, interceptor.Funcs{})
 
-			result, err := fixture.reconcile(t)
-			if err != nil {
-				t.Fatalf("deletion must proceed despite read-only rejection: %v", err)
-			}
-			if result != (ctrl.Result{}) {
-				t.Fatalf("deletion needs no scheduled metadata retry, got %+v", result)
-			}
+	result, err := fixture.reconcile(t)
+	if err != nil {
+		t.Fatalf("deletion must proceed despite read-only rejection: %v", err)
+	}
+	if result != (ctrl.Result{}) {
+		t.Fatalf("deletion needs no scheduled metadata retry, got %+v", result)
+	}
 
-			if !containsRequest(t, registry.recorded(), "PATCH /api/model_registry/v1alpha3/inference_services/42") {
-				t.Fatalf("expected the deletion PATCH to be attempted, got %v", registry.recorded())
-			}
+	if !containsRequest(t, registry.recorded(), "PATCH /api/model_registry/v1alpha3/inference_services/42") {
+		t.Fatalf("expected the deletion PATCH to be attempted, got %v", registry.recorded())
+	}
 
-			// With the only finalizer removed, the fake client no longer
-			// finds the object.
-			err = fixture.k8s.Get(context.Background(), types.NamespacedName{Name: "isvc", Namespace: tokenTestUserNS}, &kservev1beta1.InferenceService{})
-			if err == nil {
-				t.Fatalf("expected the InferenceService to be deleted after finalizer removal")
-			}
+	// With the only finalizer removed, the fake client no longer
+	// finds the object.
+	err = fixture.k8s.Get(context.Background(), types.NamespacedName{Name: "isvc", Namespace: tokenTestUserNS}, &kservev1beta1.InferenceService{})
+	if err == nil {
+		t.Fatalf("expected the InferenceService to be deleted after finalizer removal")
+	}
 
-			_, errs := fixture.sink.snapshot()
-			if len(errs) != 0 {
-				t.Fatalf("read-only rejection during deletion must be informational, got error logs %v", errs)
-			}
-		})
+	_, errs := fixture.sink.snapshot()
+	if len(errs) != 0 {
+		t.Fatalf("read-only rejection during deletion must be informational, got error logs %v", errs)
 	}
 }
 
 func TestReadOnlyReconcileFinalizerUpdateFailure(t *testing.T) {
 	registry := &fakeRegistry{
-		writePayload:    newReadOnlyPayload,
+		writePayload:    readOnlyPayload,
 		servingEnvFound: true,
 		mrISvcID:        "42",
 	}
@@ -593,7 +564,7 @@ func TestReadOnlyReconcileFinalizerUpdateFailure(t *testing.T) {
 
 func TestReadOnlyReconcileRecovery(t *testing.T) {
 	registry := &fakeRegistry{
-		writePayload:    newReadOnlyPayload,
+		writePayload:    readOnlyPayload,
 		servingEnvFound: true,
 		findISvcFound:   false,
 	}
@@ -630,7 +601,7 @@ func TestReadOnlyReconcileRecovery(t *testing.T) {
 func TestReadOnlyReconcileExistingIDSkipsServingEnvironment(t *testing.T) {
 	t.Run("matching url needs only the registry GET", func(t *testing.T) {
 		registry := &fakeRegistry{
-			writePayload:   newReadOnlyPayload,
+			writePayload:   readOnlyPayload,
 			servingEnvFail: true,
 			mrISvcID:       "42",
 		}
@@ -658,7 +629,7 @@ func TestReadOnlyReconcileExistingIDSkipsServingEnvironment(t *testing.T) {
 
 	t.Run("changed url needs the registry GET and PATCH only", func(t *testing.T) {
 		registry := &fakeRegistry{
-			writePayload:   newReadOnlyPayload,
+			writePayload:   readOnlyPayload,
 			servingEnvFail: true,
 			mrISvcID:       "42",
 		}

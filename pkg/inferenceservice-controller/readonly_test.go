@@ -21,8 +21,6 @@ func (e wrappedBodyError) Unwrap() error { return e.inner }
 func (e wrappedBodyError) Body() []byte  { return e.inner.(bodyError).Body() }
 
 func TestClassifyRegistryWriteError(t *testing.T) {
-	legacyMessage := "Model Registry is running in read-only mode."
-
 	tests := []struct {
 		name           string
 		response       *http.Response
@@ -36,12 +34,6 @@ func TestClassifyRegistryWriteError(t *testing.T) {
 			expectReadOnly: true,
 		},
 		{
-			name:           "403 Forbidden code with legacy message is read-only",
-			response:       &http.Response{StatusCode: http.StatusForbidden},
-			err:            bodyError(`{"code":"Forbidden","message":"` + legacyMessage + `"}`),
-			expectReadOnly: true,
-		},
-		{
 			name:           "403 Forbidden code with permission-denied message is not read-only",
 			response:       &http.Response{StatusCode: http.StatusForbidden},
 			err:            bodyError(`{"code":"Forbidden","message":"permission denied"}`),
@@ -50,7 +42,7 @@ func TestClassifyRegistryWriteError(t *testing.T) {
 		{
 			name:           "403 with a different code is not read-only",
 			response:       &http.Response{StatusCode: http.StatusForbidden},
-			err:            bodyError(`{"code":"ReadOnlySomethingElse","message":"` + legacyMessage + `"}`),
+			err:            bodyError(`{"code":"ReadOnlySomethingElse","message":"whatever"}`),
 			expectReadOnly: false,
 		},
 		{

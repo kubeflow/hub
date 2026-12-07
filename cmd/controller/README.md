@@ -21,11 +21,6 @@ writes with HTTP 403 and the JSON error code `ReadOnly`:
 {"code":"ReadOnly","message":"Model Registry is running in read-only mode."}
 ```
 
-Older registries report the same rejection with the code `Forbidden`.
-The controller recognizes both the `ReadOnly` code and the legacy
-`Forbidden` code combined with the exact read-only message, so it can
-be updated before the registry.
-
 Behavior while the registry is read-only:
 
 - **Serving continues.** Inference traffic and the InferenceService
