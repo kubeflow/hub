@@ -331,3 +331,55 @@ func TestLabelCollection_Merge_UpdateOrigin(t *testing.T) {
 	assert.NotContains(t, all, labels1[0])
 	assert.NotContains(t, all, labels1[1])
 }
+
+func TestLabelCollection_Merge_RepeatedMultiOriginUpdates(t *testing.T) {
+	lc := NewLabelCollection()
+
+	s1Initial := []map[string]any{
+		{"name": "s1-a", "displayName": "S1 A"},
+		{"name": "s1-b", "displayName": "S1 B"},
+	}
+	s2Initial := []map[string]any{
+		{"name": "s2-a", "displayName": "S2 A"},
+		{"name": "s2-b", "displayName": "S2 B"},
+	}
+
+	assert.NoError(t, lc.Merge("source1", s1Initial))
+	assert.NoError(t, lc.Merge("source2", s2Initial))
+
+	// Re-merge source1 with a different count (shrinks/compacts previous layout)
+	s1Updated := []map[string]any{
+		{"name": "s1-c", "displayName": "S1 C"},
+	}
+	assert.NoError(t, lc.Merge("source1", s1Updated))
+
+	// Re-merging source2 with its own existing label names must succeed without
+	// false cross-origin conflicts or corrupting source1's labels.
+	s2Updated := []map[string]any{
+		{"name": "s2-a", "displayName": "S2 A v2"},
+		{"name": "s2-c", "displayName": "S2 C"},
+	}
+	assert.NoError(t, lc.Merge("source2", s2Updated))
+
+	all := lc.All()
+	assert.Len(t, all, 3)
+	assert.Contains(t, all, s1Updated[0])
+	assert.Contains(t, all, s2Updated[0])
+	assert.Contains(t, all, s2Updated[1])
+	assert.NotContains(t, all, s2Initial[0])
+	assert.NotContains(t, all, s2Initial[1])
+
+	// Re-merging source1 again with a conflict against source2 must still be rejected
+	assert.Error(t, lc.Merge("source1", []map[string]any{
+		{"name": "s2-a", "displayName": "Conflict"},
+	}))
+	assert.Len(t, lc.All(), 3)
+
+	// Clearing source1 and re-merging source2 must keep only source2's labels
+	assert.NoError(t, lc.Merge("source1", nil))
+	assert.NoError(t, lc.Merge("source2", s2Initial))
+	all = lc.All()
+	assert.Len(t, all, 2)
+	assert.Contains(t, all, s2Initial[0])
+	assert.Contains(t, all, s2Initial[1])
+}
