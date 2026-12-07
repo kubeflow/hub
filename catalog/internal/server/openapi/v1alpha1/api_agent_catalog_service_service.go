@@ -3,6 +3,7 @@ package v1alpha1
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/kubeflow/hub/catalog/internal/catalog/agentcatalog"
@@ -31,8 +32,17 @@ func (s *AgentCatalogServiceAPIService) FindAgents(ctx context.Context, name str
 		return ErrorResponse(http.StatusBadRequest, err), err
 	}
 
+	// Clean up empty values (comma-split of an absent param yields [""]).
+	if len(source) == 1 && source[0] == "" {
+		source = nil
+	}
 	if len(sourceLabel) == 1 && sourceLabel[0] == "" {
 		sourceLabel = nil
+	}
+
+	if len(source) > 0 && len(sourceLabel) > 0 {
+		err := fmt.Errorf("source and sourceLabel cannot be used together")
+		return ErrorResponse(http.StatusBadRequest, err), err
 	}
 
 	var sourceIDs []string
