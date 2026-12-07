@@ -3,7 +3,9 @@ package cmd
 import (
 	"fmt"
 	"net/http"
+	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -97,7 +99,31 @@ func (c *ConditionalModelRegistryHealthChecker) Check() platformproxy.HealthChec
 	return checker.Check()
 }
 
+// parseReadOnlyMode parses the MR_READ_ONLY environment variable.
+// Unset or empty means false; any other value is parsed with strconv.ParseBool,
+// which accepts the standard boolean spellings (1/t/true/T/TRUE/...).
+func parseReadOnlyMode(raw string) (bool, error) {
+	if raw == "" {
+		return false, nil
+	}
+
+	readOnly, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("invalid MR_READ_ONLY value %q: %w", raw, err)
+	}
+
+	return readOnly, nil
+}
+
 func runProxyServer(cmd *cobra.Command, args []string) error {
+	readOnly, err := parseReadOnlyMode(os.Getenv("MR_READ_ONLY"))
+	if err != nil {
+		return err
+	}
+	if readOnly {
+		glog.Info("Model Registry is running in read-only mode: write requests will be rejected with 403 Forbidden")
+	}
+
 	var (
 		ds datastore.Connector
 		wg sync.WaitGroup
@@ -122,7 +148,7 @@ func runProxyServer(cmd *cobra.Command, args []string) error {
 		generalChecks = append(generalChecks, dbHealthChecker)
 	}
 
-	generalReadinessHandler := platformproxy.GeneralReadinessHandler(generalChecks...)
+	generalReadinessHandler := platformproxy.GeneralReadinessHandlerWithReadOnly(readOnly, generalChecks...)
 	readinessHandler := platformproxy.GeneralReadinessHandler(readyChecks...)
 
 	// route health endpoints appropriately
@@ -204,7 +230,7 @@ func runProxyServer(cmd *cobra.Command, args []string) error {
 			mux.Method(route.Method, route.Pattern, route.HandlerFunc)
 		}
 
-		router.SetRouter(middleware.WrapWithValidation(cfg.CORSAllowedOrigins, mux))
+		router.SetRouter(middleware.WrapWithValidation(cfg.CORSAllowedOrigins, readOnly, mux))
 
 		// Set the model registry service in the holder for health checks AFTER router is ready
 		// This ensures the readiness probe only passes when the router can serve actual requests
