@@ -9,7 +9,7 @@ require (
 	github.com/deckarep/golang-set/v2 v2.9.0
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/go-chi/cors v1.2.2
-	github.com/go-sql-driver/mysql v1.10.2
+	github.com/go-sql-driver/mysql v1.11.0
 	github.com/golang-migrate/migrate/v4 v4.20.1
 	github.com/golang/glog v1.2.5
 	github.com/jackc/pgx/v5 v5.13.0
@@ -28,7 +28,7 @@ require (
 	gorm.io/driver/mysql v1.6.0
 	gorm.io/driver/postgres v1.6.3
 	gorm.io/gorm v1.31.2
-	k8s.io/apimachinery v0.37.2
+	k8s.io/apimachinery v0.37.3
 )
 
 require (
