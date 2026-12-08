@@ -140,6 +140,16 @@ type SkillLoader struct {
 	syncLocksMu sync.Mutex
 	syncLocks   map[string]*sync.Mutex
 
+	// retryMu guards refRetries, the in-memory backoff state for refs that fail
+	// to index. Entries are keyed by (repository, ref) and live only for the
+	// process's lifetime, so a restart always grants one immediate retry.
+	retryMu    sync.Mutex
+	refRetries map[string]*refRetry
+
+	// nowFunc supplies the current time; nil means time.Now. Tests replace it
+	// to advance the backoff clock.
+	nowFunc func() time.Time
+
 	// poRefresher rebuilds the context_property_options materialized view, which is
 	// what serves GetFilterOptions. Nothing else refreshes it on the skill catalog's
 	// behalf, so without this a synced source's provider/category/labels never reach
@@ -404,30 +414,55 @@ func (l *SkillLoader) syncSourceLocked(ctx context.Context, sourceID string, spe
 	}
 	knownCommit, namesByRef := indexExistingByRef(existing)
 
-	results := resolveJobsConcurrently(ctx, jobs, l.limits.MaxResolveWorkers, l.sem, l.resolver, l.credentialsForRepo, knownCommit)
-
-	// currentNames collects the composite name of every skill still present this
-	// sync — freshly upserted or retained from a skipped (unchanged) ref. Anything
-	// else still attributed to the source is an orphan.
-	currentNames := mapset.NewSet[string]()
 	// unsafe collects what this sync could not fully determine, so orphan cleanup
 	// leaves it alone rather than turning a transient failure into permanent data
 	// loss. Everything it does not cover is still reconciled, so one flaky ref or
 	// repository does not freeze cleanup for the rest of the source.
 	unsafe := newUnsafeScope(rejectedRepos)
+
+	// Drop refs still inside their failure backoff: they are not cloned this
+	// sync, and their stored skills are protected as not fully enumerated.
+	// Backoff entries for refs no longer configured are pruned.
+	now := l.currentTime()
+	configured := mapset.NewSet[string]()
+	ready := make([]refJob, 0, len(jobs))
+	deferred := 0
+	for _, job := range jobs {
+		k := refKey(job.repo.URL, job.ref)
+		configured.Add(k)
+		if !l.retryAllowed(k, now) {
+			glog.Infof("skill source %s: backing off %s@%s after repeated failures", sourceID, job.repo.URL, job.ref)
+			unsafe.addRef(job.repo.URL, job.ref)
+			deferred++
+			continue
+		}
+		ready = append(ready, job)
+	}
+	l.pruneRefRetries(configured)
+
+	results := resolveJobsConcurrently(ctx, ready, l.limits.MaxResolveWorkers, l.sem, l.resolver, l.credentialsForRepo, knownCommit)
+
+	// currentNames collects the composite name of every skill still present this
+	// sync — freshly upserted or retained from a skipped (unchanged) ref. Anything
+	// else still attributed to the source is an orphan.
+	currentNames := mapset.NewSet[string]()
 	var warningMsgs []string
 	indexed, skipped := 0, 0
 	for _, res := range results {
+		k := refKey(res.repo.URL, res.ref)
 		if res.err != nil {
 			errs = append(errs, fmt.Sprintf("%s@%s: %v", res.repo.URL, res.ref, res.err))
 			unsafe.addRef(res.repo.URL, res.ref)
+			l.recordRefFailure(k, now)
 			continue
 		}
 		if res.skipped {
-			currentNames.Append(namesByRef[refKey(res.repo.URL, res.ref)]...)
+			currentNames.Append(namesByRef[k]...)
 			skipped++
+			l.clearRefRetry(k)
 			continue
 		}
+		saveFailed := false
 		for j := range res.skills {
 			for _, w := range res.skills[j].Skill.Warnings {
 				warningMsgs = append(warningMsgs, fmt.Sprintf("%s: %s", res.skills[j].Path, w))
@@ -442,9 +477,15 @@ func (l *SkillLoader) syncSourceLocked(ctx context.Context, sourceID string, spe
 			if serr != nil {
 				errs = append(errs, fmt.Sprintf("saving %s: %v", res.skills[j].Path, serr))
 				unsafe.addRef(res.repo.URL, res.ref)
+				saveFailed = true
 				continue
 			}
 			indexed++
+		}
+		if saveFailed {
+			l.recordRefFailure(k, now)
+		} else {
+			l.clearRefRetry(k)
 		}
 	}
 
@@ -468,8 +509,8 @@ func (l *SkillLoader) syncSourceLocked(ctx context.Context, sourceID string, spe
 	// Indexing or orphan removal above may have added or dropped property values, so
 	// the filter-options view needs rebuilding for them to be reflected.
 	l.triggerPropertyOptionsRefresh()
-	glog.Infof("skill source %s: indexed %d skills, skipped %d unchanged refs, %d warnings, %d errors",
-		sourceID, indexed, skipped, len(warningMsgs), len(errs))
+	glog.Infof("skill source %s: indexed %d skills, skipped %d unchanged refs, %d refs in backoff, %d warnings, %d errors",
+		sourceID, indexed, skipped, deferred, len(warningMsgs), len(errs))
 }
 
 // listSkillsForSource returns every skill currently attributed to sourceID. List
@@ -514,6 +555,88 @@ func skillProperty(s models.Skill, name string) string {
 
 // refKey is the map key identifying a (repository, ref) pair.
 func refKey(repoURL, ref string) string { return repoURL + "\x00" + ref }
+
+// refRetry tracks consecutive indexing failures of one (repository, ref) so a
+// ref that keeps failing is re-cloned with exponential backoff instead of on
+// every sync.
+type refRetry struct {
+	failures  int
+	nextAfter time.Time
+}
+
+const (
+	// refRetryBaseDelay is the delay imposed after the second consecutive
+	// failure of a ref. The first failure never delays the next sync, so a
+	// transient save error recovers promptly; a permanently invalid ref is
+	// what the backoff bounds.
+	refRetryBaseDelay = 5 * time.Minute
+	// refRetryMaxDelay caps the exponential backoff, so even a ref that never
+	// recovers is retried occasionally rather than never.
+	refRetryMaxDelay = 4 * time.Hour
+)
+
+// currentTime returns the loader's clock.
+func (l *SkillLoader) currentTime() time.Time {
+	if l.nowFunc != nil {
+		return l.nowFunc()
+	}
+	return time.Now()
+}
+
+// retryAllowed reports whether a sync may attempt the ref now.
+func (l *SkillLoader) retryAllowed(key string, now time.Time) bool {
+	l.retryMu.Lock()
+	defer l.retryMu.Unlock()
+	r, ok := l.refRetries[key]
+	return !ok || !now.Before(r.nextAfter)
+}
+
+// recordRefFailure notes one more consecutive indexing failure of the ref and
+// sets its next allowed attempt. The first failure leaves the next sync
+// unblocked; from the second on, the delay doubles per failure up to
+// refRetryMaxDelay.
+func (l *SkillLoader) recordRefFailure(key string, now time.Time) {
+	l.retryMu.Lock()
+	defer l.retryMu.Unlock()
+	if l.refRetries == nil {
+		l.refRetries = map[string]*refRetry{}
+	}
+	r := l.refRetries[key]
+	if r == nil {
+		r = &refRetry{}
+		l.refRetries[key] = r
+	}
+	r.failures++
+	if r.failures >= 2 {
+		shift := r.failures - 2
+		if shift > 20 {
+			shift = 20
+		}
+		delay := refRetryBaseDelay << shift
+		if delay > refRetryMaxDelay {
+			delay = refRetryMaxDelay
+		}
+		r.nextAfter = now.Add(delay)
+	}
+}
+
+// clearRefRetry drops the ref's backoff state after a successful sync of it.
+func (l *SkillLoader) clearRefRetry(key string) {
+	l.retryMu.Lock()
+	defer l.retryMu.Unlock()
+	delete(l.refRetries, key)
+}
+
+// pruneRefRetries drops backoff state for refs no longer configured.
+func (l *SkillLoader) pruneRefRetries(configured mapset.Set[string]) {
+	l.retryMu.Lock()
+	defer l.retryMu.Unlock()
+	for k := range l.refRetries {
+		if !configured.Contains(k) {
+			delete(l.refRetries, k)
+		}
+	}
+}
 
 // indexExistingByRef groups stored skills by (repository, ref). A ref is cached
 // only when every row agrees on its commit, configuration and expected row count.

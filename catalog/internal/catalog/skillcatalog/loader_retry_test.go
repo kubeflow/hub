@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	skillmodels "github.com/kubeflow/hub/catalog/internal/catalog/skillcatalog/models"
 	"github.com/stretchr/testify/require"
@@ -213,4 +214,92 @@ func TestIndexExistingByRef_RequiresCompleteConsistentRows(t *testing.T) {
 			}
 		})
 	}
+}
+
+type failingResolver struct{ calls int }
+
+func (r *failingResolver) Resolve(context.Context, SkillRepository, string, *Credentials) ([]ResolvedSkill, error) {
+	r.calls++
+	return nil, fmt.Errorf("permanent resolve failure")
+}
+
+func (r *failingResolver) RemoteCommit(context.Context, SkillRepository, string, *Credentials) (string, error) {
+	return "", fmt.Errorf("permanent resolve failure")
+}
+
+func TestSyncSourceLocked_BacksOffRepeatedFailures(t *testing.T) {
+	repo := newFakeSkillRepo()
+	res := &failingResolver{}
+	now := time.Now()
+	l := newReconcileLoader(repo, res)
+	l.nowFunc = func() time.Time { return now }
+
+	spec := specWithOneRepo()
+	l.syncSourceLocked(context.Background(), "src", spec)
+	require.Equal(t, 1, res.calls, "the first attempt runs immediately")
+	l.syncSourceLocked(context.Background(), "src", spec)
+	require.Equal(t, 2, res.calls, "the first failure never delays the next sync")
+	l.syncSourceLocked(context.Background(), "src", spec)
+	require.Equal(t, 2, res.calls, "the second consecutive failure starts the backoff")
+
+	now = now.Add(refRetryBaseDelay - time.Second)
+	l.syncSourceLocked(context.Background(), "src", spec)
+	require.Equal(t, 2, res.calls, "still inside the backoff window")
+
+	now = now.Add(2 * time.Second)
+	l.syncSourceLocked(context.Background(), "src", spec)
+	require.Equal(t, 3, res.calls, "the attempt runs once the backoff expires")
+	l.syncSourceLocked(context.Background(), "src", spec)
+	require.Equal(t, 3, res.calls, "the next failure doubles the delay")
+
+	now = now.Add(2*refRetryBaseDelay + time.Second)
+	l.syncSourceLocked(context.Background(), "src", spec)
+	require.Equal(t, 4, res.calls, "the attempt runs after the doubled delay")
+}
+
+func TestSyncSourceLocked_BackoffKeepsStoredSkills(t *testing.T) {
+	repo := newFakeSkillRepo()
+	good := &retryResolver{commit: "abc", paths: []string{"skills/a", "skills/b"}}
+	now := time.Now()
+	l := newReconcileLoader(repo, good)
+	l.nowFunc = func() time.Time { return now }
+	spec := specWithOneRepo()
+	l.syncSourceLocked(context.Background(), "src", spec)
+	require.Len(t, repo.names(), 2)
+
+	bad := &failingResolver{}
+	l.resolver = bad
+	l.syncSourceLocked(context.Background(), "src", spec)
+	l.syncSourceLocked(context.Background(), "src", spec)
+	require.Equal(t, 2, bad.calls)
+	l.syncSourceLocked(context.Background(), "src", spec)
+	require.Equal(t, 2, bad.calls, "the ref sits out this sync")
+	require.Len(t, repo.names(), 2, "a ref in backoff keeps its stored skills")
+}
+
+func TestSyncSourceLocked_SuccessClearsBackoff(t *testing.T) {
+	repo := newFakeSkillRepo()
+	bad := &failingResolver{}
+	now := time.Now()
+	l := newReconcileLoader(repo, bad)
+	l.nowFunc = func() time.Time { return now }
+	spec := specWithOneRepo()
+	l.syncSourceLocked(context.Background(), "src", spec)
+	l.syncSourceLocked(context.Background(), "src", spec)
+	require.Equal(t, 2, bad.calls)
+	l.syncSourceLocked(context.Background(), "src", spec)
+	require.Equal(t, 2, bad.calls, "backoff active after two failures")
+
+	good := &retryResolver{commit: "abc", paths: []string{"skills/a"}}
+	now = now.Add(refRetryMaxDelay)
+	l.resolver = good
+	l.syncSourceLocked(context.Background(), "src", spec)
+	require.Equal(t, 1, good.calls, "the ref is retried once the backoff expires")
+	require.Len(t, repo.names(), 1)
+
+	l.resolver = bad
+	l.syncSourceLocked(context.Background(), "src", spec)
+	require.Equal(t, 3, bad.calls)
+	l.syncSourceLocked(context.Background(), "src", spec)
+	require.Equal(t, 4, bad.calls, "a success resets the backoff: a fresh failure retries immediately")
 }
