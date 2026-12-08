@@ -103,11 +103,11 @@ make docker-build
 
 ### Endpoints
 
-See the generated [swagger.yaml](openapi/swagger.yaml) / [swagger.json](openapi/swagger.json) for BFF endpoints. The hand-maintained [mod-arch.yaml](../api/openapi/mod-arch.yaml) is a legacy reference.
+See the generated [openapi.yaml](openapi/openapi.yaml) / [openapi.json](openapi/openapi.json) for BFF endpoints. The hand-maintained [mod-arch.yaml](../api/openapi/mod-arch.yaml) is a legacy reference.
 
 Run `make openapi` from `clients/ui` or `clients/ui/bff` to regenerate the specs. Update Swag annotations on handlers when changing an endpoint; do not edit generated files directly. `openapi/openapi.go` embeds the generated JSON for the development Swagger UI, so rebuild the BFF after regeneration.
 
-The pinned `github.com/swaggo/swag/v2` generator (`v2.0.0-rc6`, a release candidate) emits OpenAPI 3.1 using `--v3.1`. The filenames remain `swagger.json` / `swagger.yaml` for compatibility. Paths include `/api/v1` explicitly because `/healthcheck` lives outside that prefix. Settings, agent catalog, and MCP catalog endpoints are unavailable in Kubeflow integration mode. Authentication uses either `kubeflow-userid` or a configured token header, depending on deployment configuration.
+The pinned `github.com/swaggo/swag/v2` generator (`v2.0.0-rc6`, a release candidate) emits OpenAPI 3.1 using `--v3.1`. Paths include `/api/v1` explicitly because `/healthcheck` lives outside that prefix. Settings, agent catalog, and MCP catalog endpoints are unavailable in Kubeflow integration mode. Authentication uses either `kubeflow-userid` or a configured token header, depending on deployment configuration.
 
 Do not enable `--requiredByDefault`: this release candidate ignores `omitempty` when applying it, incorrectly requiring optional PATCH fields. Required request bodies, path/query parameters, and explicit model validation tags are still documented.
 

@@ -23,10 +23,10 @@ import (
 )
 
 func TestGeneratedOpenAPI(t *testing.T) {
-	jsonSpec, err := os.ReadFile("swagger.json")
+	jsonSpec, err := os.ReadFile("openapi.json")
 	require.NoError(t, err)
 	assert.JSONEq(t, string(jsonSpec), string(docs.Document))
-	yamlSpec, err := os.ReadFile("swagger.yaml")
+	yamlSpec, err := os.ReadFile("openapi.yaml")
 	require.NoError(t, err)
 	var yamlDoc map[string]interface{}
 	require.NoError(t, yaml.Unmarshal(yamlSpec, &yamlDoc))
