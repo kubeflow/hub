@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { FormGroup, Checkbox, Stack, StackItem } from '@patternfly/react-core';
+import { isEqual } from 'lodash-es';
 import { useNavigate } from 'react-router-dom';
 import FormSection from '~/app/pages/modelRegistry/components/pf-overrides/FormSection';
 import { ManageSourceFormLayout } from '~/app/shared/catalogSettings';
@@ -47,6 +48,9 @@ const McpManageSourceForm: React.FC<McpManageSourceFormProps> = ({
   const { apiState, refreshMcpCatalogSourceConfigs, refreshMcpCatalogSources } =
     React.useContext(McpCatalogSettingsContext);
 
+  const initialFormData = React.useRef(formData);
+  const isUnchanged = isEditMode && isEqual(formData, initialFormData.current);
+
   const notification = useNotification();
 
   const preview = useMcpSourcePreview({
@@ -61,6 +65,9 @@ const McpManageSourceForm: React.FC<McpManageSourceFormProps> = ({
   const handleSubmit = async () => {
     if (!apiState.apiAvailable) {
       setSubmitError(new Error('API is not available'));
+      return;
+    }
+    if (isUnchanged) {
       return;
     }
     setIsSubmitting(true);
@@ -104,7 +111,7 @@ const McpManageSourceForm: React.FC<McpManageSourceFormProps> = ({
         <McpManageSourceFormFooter
           submitLabel={isEditMode ? 'Save' : 'Add'}
           submitError={submitError}
-          isSubmitDisabled={!isFormComplete || isSubmitting}
+          isSubmitDisabled={!isFormComplete || isSubmitting || isUnchanged}
           isSubmitting={isSubmitting}
           onSubmit={handleSubmit}
           onCancel={handleCancel}

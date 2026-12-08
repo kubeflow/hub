@@ -480,11 +480,17 @@ describe('MCP Manage Source Page - Manage Source Mode', () => {
       mcpManageSourcePage.findIncludedServersInput().should('have.value', 'Kubernetes');
     });
 
-    it('should have Save button enabled for valid existing data', () => {
+    it('should enable Save only when existing source data changes', () => {
       interceptSourceConfig('mcp_source_2', { name: 'MCP Source 2' });
 
       mcpManageSourcePage.visitManageSource('mcp_source_2');
+      mcpManageSourcePage.findSubmitButton().should('be.disabled');
+
+      mcpManageSourcePage.fillSourceName('Updated MCP Source');
       mcpManageSourcePage.findSubmitButton().should('be.enabled');
+
+      mcpManageSourcePage.fillSourceName('MCP Source 2');
+      mcpManageSourcePage.findSubmitButton().should('be.disabled');
     });
   });
 
@@ -846,7 +852,7 @@ describe('MCP Catalog Source Configs Table', () => {
       cy.findByTestId('mcp-enable-toggle-toggle-source').should('be.checked');
     });
 
-    it.only('should warn and refresh the toggle when saving succeeds but clearing status fails', () => {
+    it('should warn and refresh the toggle when saving succeeds but clearing status fails', () => {
       const source = mockMcpCatalogSourceConfig({
         id: 'toggle-source',
         name: 'Toggle Source',
