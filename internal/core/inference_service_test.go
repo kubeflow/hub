@@ -482,6 +482,79 @@ func TestUpsertInferenceService(t *testing.T) {
 	})
 }
 
+func TestUpsertInferenceServiceModelReferences(t *testing.T) {
+	_service, cleanup := SetupModelRegistryService(t)
+	defer cleanup()
+
+	modelA, err := _service.UpsertRegisteredModel(&openapi.RegisteredModel{Name: "refs-model-a"})
+	require.NoError(t, err)
+	modelB, err := _service.UpsertRegisteredModel(&openapi.RegisteredModel{Name: "refs-model-b"})
+	require.NoError(t, err)
+	versionA, err := _service.UpsertModelVersion(&openapi.ModelVersion{Name: "v1", RegisteredModelId: *modelA.Id}, modelA.Id)
+	require.NoError(t, err)
+	versionA2, err := _service.UpsertModelVersion(&openapi.ModelVersion{Name: "v2", RegisteredModelId: *modelA.Id}, modelA.Id)
+	require.NoError(t, err)
+	versionB, err := _service.UpsertModelVersion(&openapi.ModelVersion{Name: "v1", RegisteredModelId: *modelB.Id}, modelB.Id)
+	require.NoError(t, err)
+	env, err := _service.UpsertServingEnvironment(&openapi.ServingEnvironment{Name: "refs-serving-env"})
+	require.NoError(t, err)
+
+	newInferenceService := func(name, registeredModelId string, modelVersionId *string) *openapi.InferenceService {
+		return &openapi.InferenceService{
+			Name:                 new(name),
+			ServingEnvironmentId: *env.Id,
+			RegisteredModelId:    registeredModelId,
+			ModelVersionId:       modelVersionId,
+		}
+	}
+
+	t.Run("create with a model version of the registered model", func(t *testing.T) {
+		created, err := _service.UpsertInferenceService(newInferenceService("refs-ok", *modelA.Id, versionA.Id))
+		require.NoError(t, err)
+
+		served, err := _service.GetModelVersionByInferenceService(*created.Id)
+		require.NoError(t, err)
+		assert.Equal(t, *versionA.Id, *served.Id)
+	})
+
+	t.Run("create with a model version of another registered model", func(t *testing.T) {
+		_, err := _service.UpsertInferenceService(newInferenceService("refs-other-model", *modelA.Id, versionB.Id))
+		require.ErrorIs(t, err, api.ErrBadRequest)
+		assert.Contains(t, err.Error(), fmt.Sprintf("model version %s belongs to registered model %s", *versionB.Id, *modelB.Id))
+	})
+
+	t.Run("create with a non-existent model version", func(t *testing.T) {
+		_, err := _service.UpsertInferenceService(newInferenceService("refs-missing-version", *modelA.Id, new("999999")))
+		require.ErrorIs(t, err, api.ErrNotFound)
+	})
+
+	t.Run("create with a non-existent registered model", func(t *testing.T) {
+		_, err := _service.UpsertInferenceService(newInferenceService("refs-missing-model", "999999", nil))
+		require.ErrorIs(t, err, api.ErrNotFound)
+	})
+
+	t.Run("update to another model version of the registered model", func(t *testing.T) {
+		created, err := _service.UpsertInferenceService(newInferenceService("refs-update-ok", *modelA.Id, versionA.Id))
+		require.NoError(t, err)
+
+		updated, err := _service.UpsertInferenceService(&openapi.InferenceService{Id: created.Id, ModelVersionId: versionA2.Id})
+		require.NoError(t, err)
+		assert.Equal(t, *versionA2.Id, *updated.ModelVersionId)
+	})
+
+	t.Run("update to a model version of another registered model", func(t *testing.T) {
+		created, err := _service.UpsertInferenceService(newInferenceService("refs-update-other-model", *modelA.Id, versionA.Id))
+		require.NoError(t, err)
+
+		_, err = _service.UpsertInferenceService(&openapi.InferenceService{Id: created.Id, ModelVersionId: versionB.Id})
+		require.ErrorIs(t, err, api.ErrBadRequest)
+
+		stored, err := _service.GetInferenceServiceById(*created.Id)
+		require.NoError(t, err)
+		assert.Equal(t, *versionA.Id, *stored.ModelVersionId)
+	})
+}
+
 func TestGetInferenceServiceById(t *testing.T) {
 	_service, cleanup := SetupModelRegistryService(t)
 	defer cleanup()

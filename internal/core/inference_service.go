@@ -18,11 +18,17 @@ func (b *ModelRegistryService) UpsertInferenceService(inferenceService *openapi.
 		return nil, fmt.Errorf("invalid inference service pointer, cannot be nil: %w", api.ErrBadRequest)
 	}
 
+	// The registered model cannot change on update, so it is checked on create only.
+	checkRegisteredModel := inferenceService.Id == nil
+	checkModelVersion := inferenceService.ModelVersionId != nil
+
 	if inferenceService.Id != nil {
 		existing, err := b.GetInferenceServiceById(*inferenceService.Id)
 		if err != nil {
 			return nil, err
 		}
+
+		checkModelVersion = checkModelVersion && apiutils.ZeroIfNil(inferenceService.ModelVersionId) != apiutils.ZeroIfNil(existing.ModelVersionId)
 
 		withNotEditable, err := b.mapper.UpdateExistingInferenceService(converter.NewOpenapiUpdateWrapper(existing, inferenceService))
 		if err != nil {
@@ -34,6 +40,23 @@ func (b *ModelRegistryService) UpsertInferenceService(inferenceService *openapi.
 	_, err := b.GetServingEnvironmentById(inferenceService.ServingEnvironmentId)
 	if err != nil {
 		return nil, fmt.Errorf("no serving environment found for id %s: %w", inferenceService.ServingEnvironmentId, api.ErrNotFound)
+	}
+
+	if checkRegisteredModel {
+		if _, err := b.GetRegisteredModelById(inferenceService.RegisteredModelId); err != nil {
+			return nil, err
+		}
+	}
+
+	if checkModelVersion {
+		modelVersion, err := b.GetModelVersionById(*inferenceService.ModelVersionId)
+		if err != nil {
+			return nil, err
+		}
+		if modelVersion.RegisteredModelId != inferenceService.RegisteredModelId {
+			return nil, fmt.Errorf("model version %s belongs to registered model %s, not to registered model %s: %w",
+				*inferenceService.ModelVersionId, modelVersion.RegisteredModelId, inferenceService.RegisteredModelId, api.ErrBadRequest)
+		}
 	}
 
 	infSvc, err := b.mapper.MapFromInferenceService(inferenceService, inferenceService.ServingEnvironmentId)
