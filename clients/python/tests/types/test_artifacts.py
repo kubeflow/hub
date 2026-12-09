@@ -1,6 +1,7 @@
 import pytest
 
-from model_registry.types.artifacts import Parameter
+from model_registry.types.artifacts import Metric, Parameter
+from mr_openapi import Metric as MetricBaseModel
 from mr_openapi import Parameter as ParameterBaseModel
 from mr_openapi import ParameterType
 
@@ -32,3 +33,21 @@ def test_parameter_boolean_from_server(stored, expected):
     """Boolean values stored by other clients, or by older versions of this one, are parsed correctly."""
     param = Parameter.from_basemodel(ParameterBaseModel(name="p", value=stored, parameterType=ParameterType.BOOLEAN))
     assert param.value is expected
+
+
+def test_metric_step_round_trip():
+    """A Metric with a step can be sent, and read back from the server's JSON (where step is an integer)."""
+    metric = Metric(name="loss", value=0.25, step=3)
+    for sent in (metric.create(), metric.update(), metric.as_basemodel()):
+        assert sent.step == 3
+
+    from_server = MetricBaseModel.from_dict({"name": "loss", "value": 0.25, "step": 3})
+    assert from_server is not None
+    assert Metric.from_basemodel(from_server).step == 3
+
+
+def test_metric_without_step_from_server():
+    """The server omits step when a metric was logged without one."""
+    from_server = MetricBaseModel.from_dict({"name": "loss", "value": 0.25})
+    assert from_server is not None
+    assert Metric.from_basemodel(from_server).step == 0

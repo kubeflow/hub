@@ -405,7 +405,7 @@ class Metric(Artifact):
             last_update_time_since_epoch=source.last_update_time_since_epoch,
             value=source.value,  # type: ignore[arg-type]
             timestamp=source.timestamp,
-            step=source.step,  # type: ignore[arg-type]
+            step=source.step if source.step is not None else 0,
             state=source.state,  # type: ignore[arg-type]
             custom_properties=cls._unmap_custom_properties(source.custom_properties)
             if source.custom_properties
