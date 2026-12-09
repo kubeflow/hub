@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/kubeflow/hub/catalog/internal/catalog/modelcatalog/models"
+	dbmodels "github.com/kubeflow/hub/internal/platform/db/entity"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -2285,4 +2286,39 @@ func TestSecurityDuplicateIDDeduplication(t *testing.T) {
 			t.Errorf("expected unique-id to appear exactly once, got %d", ids["unique-id"])
 		}
 	})
+}
+
+// Performance and security records keep JSON numbers as json.Number. Integers that do
+// not fit the int32 property column are skipped, not stored without a value.
+func TestMetricsArtifacts_SkipIntegersOutsideInt32Range(t *testing.T) {
+	const record = `{"id": "rec-1", "model_id": "m", "total_tokens": 5000000000, "offset": -5000000000, "requests": 7}`
+
+	customProps := func(props []dbmodels.Properties) map[string]dbmodels.Properties {
+		byName := map[string]dbmodels.Properties{}
+		for _, p := range props {
+			byName[p.Name] = p
+		}
+		return byName
+	}
+
+	var perf performanceRecord
+	require.NoError(t, json.Unmarshal([]byte(record), &perf))
+	var sec securityEvaluationRecord
+	require.NoError(t, json.Unmarshal([]byte(record), &sec))
+
+	for name, artifact := range map[string]*models.CatalogMetricsArtifactImpl{
+		"performance": createPerformanceArtifact(perf, 1, 100, nil, nil),
+		"security":    createSecurityArtifact(sec, 1, 100, nil, nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			props := customProps(*artifact.CustomProperties)
+
+			assert.NotContains(t, props, "total_tokens", "total_tokens was stored without a value")
+			assert.NotContains(t, props, "offset", "offset was stored without a value")
+
+			require.Contains(t, props, "requests")
+			require.NotNil(t, props["requests"].IntValue)
+			assert.Equal(t, int32(7), *props["requests"].IntValue)
+		})
+	}
 }
