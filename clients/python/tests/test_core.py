@@ -149,8 +149,8 @@ async def test_update_model_version_clears_custom_properties(
     mv = await client.upsert_model_version(mv, str(registered_model.id))
     assert not mv.custom_properties
 
-    mv = await client.get_model_version_by_id(str(mv.id))
-    assert not mv.custom_properties
+    assert (fetched := await client.get_model_version_by_id(str(mv.id)))
+    assert not fetched.custom_properties
 
 
 @pytest.fixture
