@@ -169,7 +169,7 @@ func TestGetExperimentRunMetricHistoryNameFilterMatchesWholeName(t *testing.T) {
 	require.NoError(t, err)
 
 	// "loss" is a substring of the other names, and "_" is a LIKE wildcard.
-	for i, name := range []string{"loss", "loss_", "val_loss", "loss_scale", "loss__ema", "lossXscale"} {
+	for i, name := range []string{"loss", "loss_", "val_loss", "loss_scale", "loss__ema", "lossXscale", "train:loss"} {
 		_, err := service.UpsertExperimentRunArtifact(&openapi.Artifact{
 			Metric: &openapi.Metric{
 				Name:  new(name),
@@ -180,7 +180,7 @@ func TestGetExperimentRunMetricHistoryNameFilterMatchesWholeName(t *testing.T) {
 		require.NoError(t, err, "error upserting metric %s", name)
 	}
 
-	for _, name := range []string{"loss", "loss_", "loss__ema", "loss_scale"} {
+	for _, name := range []string{"loss", "loss_", "loss__ema", "loss_scale", "train:loss"} {
 		result, err := service.GetExperimentRunMetricHistory(new(name), nil, api.ListOptions{}, savedExperimentRun.Id)
 		require.NoError(t, err)
 		require.Len(t, result.Items, 1, "metric history for %q", name)

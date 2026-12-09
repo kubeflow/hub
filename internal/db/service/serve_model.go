@@ -2,7 +2,6 @@ package service
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/kubeflow/hub/internal/db/models"
 	"github.com/kubeflow/hub/internal/platform/db/schema"
@@ -46,7 +45,7 @@ func (r *ServeModelRepositoryImpl) List(listOptions models.ServeModelListOptions
 
 func applyServeModelListFilters(query *gorm.DB, listOptions *models.ServeModelListOptions) *gorm.DB {
 	if listOptions.Name != nil {
-		query = query.Where(utils.GetTableName(query, &schema.Execution{})+".name LIKE ?", fmt.Sprintf("%%:%s", escapeLike(*listOptions.Name)))
+		query = whereOwnedName(query, utils.GetTableName(query, &schema.Execution{})+".name", *listOptions.Name)
 	} else if listOptions.ExternalID != nil {
 		query = query.Where(utils.GetTableName(query, &schema.Execution{})+".external_id = ?", listOptions.ExternalID)
 	}

@@ -2,7 +2,6 @@ package service
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/kubeflow/hub/internal/platform/apiutils"
 	"github.com/kubeflow/hub/internal/db/models"
@@ -44,7 +43,7 @@ func (r *ParameterRepositoryImpl) List(listOptions models.ParameterListOptions) 
 
 func applyParameterListFilters(query *gorm.DB, listOptions *models.ParameterListOptions) *gorm.DB {
 	if listOptions.Name != nil {
-		query = query.Where("name LIKE ?", fmt.Sprintf("%%:%s", escapeLike(*listOptions.Name)))
+		query = whereOwnedName(query, "name", *listOptions.Name)
 	} else if listOptions.ExternalID != nil {
 		query = query.Where("external_id = ?", listOptions.ExternalID)
 	}

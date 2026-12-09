@@ -49,7 +49,7 @@ func applyExperimentRunListFilters(query *gorm.DB, listOptions *models.Experimen
 		if listOptions.ExperimentID != nil {
 			query = query.Where("name LIKE ?", fmt.Sprintf("%d:%s", *listOptions.ExperimentID, escapeLike(*listOptions.Name)))
 		} else {
-			query = query.Where("name LIKE ?", fmt.Sprintf("%%:%s", escapeLike(*listOptions.Name)))
+			query = whereOwnedName(query, "name", *listOptions.Name)
 		}
 	} else if listOptions.ExternalID != nil {
 		query = query.Where("external_id = ?", listOptions.ExternalID)

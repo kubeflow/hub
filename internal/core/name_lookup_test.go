@@ -177,3 +177,42 @@ func TestGetByParamsMatchesNameLiterally(t *testing.T) {
 			})
 	})
 }
+
+// Artifact names are stored as "<parent id>:<name>" and may themselves contain ":".
+// Looking up "weights" must not find "onnx:weights", whose stored name also ends in ":weights".
+func TestGetArtifactByParamsDoesNotMatchNameSuffix(t *testing.T) {
+	service, cleanup := SetupModelRegistryService(t)
+	defer cleanup()
+
+	rm, err := service.UpsertRegisteredModel(&openapi.RegisteredModel{Name: "suffix-model"})
+	require.NoError(t, err)
+	mv, err := service.UpsertModelVersion(&openapi.ModelVersion{Name: "v1"}, rm.Id)
+	require.NoError(t, err)
+
+	createModelArtifact := func(name string) string {
+		created, err := service.UpsertModelVersionArtifact(&openapi.Artifact{
+			ModelArtifact: &openapi.ModelArtifact{Name: &name, Uri: new("s3://bucket/" + name)},
+		}, *mv.Id)
+		require.NoError(t, err)
+		return *created.ModelArtifact.Id
+	}
+
+	createModelArtifact("onnx:weights")
+
+	name := "weights"
+	_, err = service.GetModelArtifactByParams(&name, mv.Id, nil)
+	require.ErrorIs(t, err, api.ErrNotFound, "weights must not match onnx:weights")
+	_, err = service.GetArtifactByParams(&name, mv.Id, nil)
+	require.ErrorIs(t, err, api.ErrNotFound, "weights must not match onnx:weights")
+
+	id := createModelArtifact(name)
+	found, err := service.GetModelArtifactByParams(&name, mv.Id, nil)
+	require.NoError(t, err)
+	assert.Equal(t, id, *found.Id)
+
+	// A name that contains ":" still finds itself.
+	colonName := "onnx:weights"
+	found, err = service.GetModelArtifactByParams(&colonName, mv.Id, nil)
+	require.NoError(t, err)
+	assert.Equal(t, colonName, *found.Name)
+}

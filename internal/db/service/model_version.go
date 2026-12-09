@@ -59,7 +59,7 @@ func applyModelVersionListFilters(query *gorm.DB, listOptions *models.ModelVersi
 		if listOptions.ParentResourceID != nil {
 			query = query.Where("name LIKE ?", fmt.Sprintf("%d:%s", *listOptions.ParentResourceID, escapeLike(*listOptions.Name)))
 		} else {
-			query = query.Where("name LIKE ?", fmt.Sprintf("%%:%s", escapeLike(*listOptions.Name)))
+			query = whereOwnedName(query, "name", *listOptions.Name)
 		}
 	} else if listOptions.ExternalID != nil {
 		query = query.Where("external_id = ?", listOptions.ExternalID)
