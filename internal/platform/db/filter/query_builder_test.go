@@ -47,3 +47,101 @@ func TestArrayValueMembershipQuery(t *testing.T) {
 		})
 	}
 }
+
+func TestNotEqualAngleBracketsOperator(t *testing.T) {
+	db, err := gorm.Open(postgres.New(postgres.Config{
+		DSN: "host=localhost user=test dbname=test sslmode=disable",
+	}), &gorm.Config{DryRun: true, DisableAutomaticPing: true})
+	require.NoError(t, err)
+
+	t.Run("entity table column", func(t *testing.T) {
+		expr, err := Parse("name <> 'test-model'")
+		require.NoError(t, err)
+		qb := &QueryBuilder{entityType: EntityTypeContext, tablePrefix: "Context"}
+		stmt := qb.BuildQuery(db.Table("Context"), expr).Find(&[]struct{ ID int32 }{}).Statement
+		assert.Contains(t, stmt.SQL.String(), `"Context".name != $1`)
+		assert.NotContains(t, stmt.SQL.String(), `"Context".name = $1`)
+		assert.Equal(t, []any{"test-model"}, stmt.Vars)
+	})
+
+	t.Run("custom property", func(t *testing.T) {
+		expr, err := Parse("framework <> 'pytorch'")
+		require.NoError(t, err)
+		qb := &QueryBuilder{entityType: EntityTypeContext, tablePrefix: "Context"}
+		stmt := qb.BuildQuery(db.Table("Context"), expr).Find(&[]struct{ ID int32 }{}).Statement
+		assert.Contains(t, stmt.SQL.String(), "string_value != $2")
+		assert.NotContains(t, stmt.SQL.String(), "string_value = $2")
+		assert.Equal(t, []any{"framework", "pytorch"}, stmt.Vars)
+	})
+
+	t.Run("array_value json property", func(t *testing.T) {
+		expr, err := Parse("architecture.array_value <> 'ppc64le'")
+		require.NoError(t, err)
+		qb := &QueryBuilder{entityType: EntityTypeContext, tablePrefix: "Context"}
+		stmt := qb.BuildQuery(db.Table("Context"), expr).Find(&[]struct{ ID int32 }{}).Statement
+		assert.Contains(t, stmt.SQL.String(), "IS NOT JSON ARRAY OR NOT")
+		assert.Contains(t, stmt.SQL.String(), "::jsonb ?| array[")
+		assert.Contains(t, stmt.Vars, "architecture")
+		assert.Contains(t, stmt.Vars, "ppc64le")
+	})
+}
+
+func TestInOperatorTypeInference(t *testing.T) {
+	db, err := gorm.Open(postgres.New(postgres.Config{
+		DSN: "host=localhost user=test dbname=test sslmode=disable",
+	}), &gorm.Config{DryRun: true, DisableAutomaticPing: true})
+	require.NoError(t, err)
+
+	tests := []struct {
+		name               string
+		query              string
+		expectedSQLSubstrs []string
+		excludedSQLSubstr  string
+	}{
+		{
+			name:               "integer list infers int_value and double_value",
+			query:              "priority IN (1, 2)",
+			expectedSQLSubstrs: []string{"int_value IN ($2,$3)", "double_value IN ($4,$5)"},
+			excludedSQLSubstr:  "string_value",
+		},
+		{
+			name:               "float list infers double_value",
+			query:              "score IN (1.5, 2.5)",
+			expectedSQLSubstrs: []string{"double_value IN ($2,$3)"},
+			excludedSQLSubstr:  "string_value",
+		},
+		{
+			name:               "boolean list infers bool_value",
+			query:              "enabled IN (true, false)",
+			expectedSQLSubstrs: []string{"bool_value IN ($2,$3)"},
+			excludedSQLSubstr:  "string_value",
+		},
+		{
+			name:               "string list infers string_value",
+			query:              "framework IN ('pytorch', 'tensorflow')",
+			expectedSQLSubstrs: []string{"string_value IN ($2,$3)"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expr, err := Parse(tt.query)
+			require.NoError(t, err)
+			qb := &QueryBuilder{entityType: EntityTypeContext, tablePrefix: "Context"}
+			stmt := qb.BuildQuery(db.Table("Context"), expr).Find(&[]struct{ ID int32 }{}).Statement
+			sql := stmt.SQL.String()
+			for _, substr := range tt.expectedSQLSubstrs {
+				assert.Contains(t, sql, substr)
+			}
+			if tt.excludedSQLSubstr != "" {
+				assert.NotContains(t, sql, tt.excludedSQLSubstr)
+			}
+		})
+	}
+
+	t.Run("inferValueTypeFromInterface handles empty and nil-leading slices", func(t *testing.T) {
+		qb := &QueryBuilder{entityType: EntityTypeContext}
+		assert.Equal(t, StringValueType, qb.inferValueTypeFromInterface([]any{}))
+		assert.Equal(t, IntValueType, qb.inferValueTypeFromInterface([]any{nil, int64(42)}))
+	})
+}
