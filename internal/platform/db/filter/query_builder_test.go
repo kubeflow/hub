@@ -48,6 +48,91 @@ func TestArrayValueMembershipQuery(t *testing.T) {
 	}
 }
 
+type arrayMappingStub struct{}
+
+func (s *arrayMappingStub) GetMLMDEntityType(_ RestEntityType) EntityType {
+	return EntityTypeContext
+}
+
+func (s *arrayMappingStub) GetPropertyDefinitionForRestEntity(_ RestEntityType, propertyName string) PropertyDefinition {
+	if propertyName == "tasks" {
+		return PropertyDefinition{
+			Location:  PropertyTable,
+			ValueType: ArrayValueType,
+			Column:    "tasks",
+		}
+	}
+	return PropertyDefinition{
+		Location:  Custom,
+		ValueType: StringValueType,
+		Column:    propertyName,
+	}
+}
+
+func (s *arrayMappingStub) IsChildEntity(_ RestEntityType) bool {
+	return false
+}
+
+func TestArrayValueILIKEQuery(t *testing.T) {
+	db, err := gorm.Open(postgres.New(postgres.Config{
+		DSN: "host=localhost user=test dbname=test sslmode=disable",
+	}), &gorm.Config{DryRun: true, DisableAutomaticPing: true})
+	require.NoError(t, err)
+
+	testCases := []struct {
+		name         string
+		query        string
+		restEntity   RestEntityType
+		mappingFuncs EntityMappingFunctions
+		wantVar      string
+		wantValue    string
+	}{
+		{
+			name:      "explicit array_value custom property with ILIKE",
+			query:     "architecture.array_value ILIKE '%arm%'",
+			wantVar:   "architecture",
+			wantValue: "%arm%",
+		},
+		{
+			name:         "defined array property with ILIKE",
+			query:        "tasks ILIKE '%text%'",
+			restEntity:   "CatalogModel",
+			mappingFuncs: &arrayMappingStub{},
+			wantVar:      "tasks",
+			wantValue:    "%text%",
+		},
+		{
+			name:         "defined array property with ILIKE in OR",
+			query:        "tasks ILIKE '%text%' OR tasks ILIKE '%code%'",
+			restEntity:   "CatalogModel",
+			mappingFuncs: &arrayMappingStub{},
+			wantVar:      "tasks",
+			wantValue:    "%text%",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			expr, err := Parse(tc.query)
+			require.NoError(t, err)
+
+			var qb *QueryBuilder
+			if tc.mappingFuncs != nil {
+				qb = NewQueryBuilderForRestEntity(tc.restEntity, tc.mappingFuncs)
+			} else {
+				qb = &QueryBuilder{entityType: EntityTypeContext, tablePrefix: "Context"}
+			}
+
+			stmt := qb.BuildQuery(db.Table("Context"), expr).Find(&[]struct{ ID int32 }{}).Statement
+			sql := stmt.SQL.String()
+			assert.NotContains(t, sql, ArrayValueType)
+			assert.Contains(t, sql, StringValueType)
+			assert.Contains(t, stmt.Vars, tc.wantVar)
+			assert.Contains(t, stmt.Vars, tc.wantValue)
+		})
+	}
+}
+
 func TestNotEqualAngleBracketsOperator(t *testing.T) {
 	db, err := gorm.Open(postgres.New(postgres.Config{
 		DSN: "host=localhost user=test dbname=test sslmode=disable",

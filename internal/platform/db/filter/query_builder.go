@@ -526,12 +526,15 @@ func (qb *QueryBuilder) buildPropertyTableCondition(db *gorm.DB, propRef *Proper
 
 	db = db.Where(fmt.Sprintf("%s.name = ?", alias), propRef.Name)
 
+	valueType, inferredAsInt := qb.determinePropertyValueType(propRef, value)
+
 	if operator == "ILIKE" {
-		valueColumn := fmt.Sprintf("%s.%s", alias, propRef.ValueType)
+		if valueType == ArrayValueType {
+			valueType = StringValueType
+		}
+		valueColumn := fmt.Sprintf("%s.%s", alias, valueType)
 		return qb.buildCaseInsensitiveLikeCondition(db, valueColumn, value)
 	}
-
-	valueType, inferredAsInt := qb.determinePropertyValueType(propRef, value)
 
 	var condition conditionResult
 
