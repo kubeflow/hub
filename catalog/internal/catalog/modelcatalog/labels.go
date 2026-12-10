@@ -9,18 +9,17 @@ import (
 type LabelCollection struct {
 	mu sync.RWMutex
 
-	// origins keeps track of which labels came from which origin (file path).
-	// Each origin maps to the indices of labels it contributed.
-	origins map[string][]int
+	// originOrder preserves insertion order of origins that currently hold labels.
+	originOrder []string
 
-	// labels stores all unique labels
-	labels []map[string]*string
+	// byOrigin maps each origin (file path) to the labels it contributed.
+	byOrigin map[string][]map[string]*string
 }
 
 func NewLabelCollection() *LabelCollection {
 	return &LabelCollection{
-		origins: map[string][]int{},
-		labels:  []map[string]*string{},
+		originOrder: []string{},
+		byOrigin:    map[string][]map[string]*string{},
 	}
 }
 
@@ -50,18 +49,12 @@ func (lc *LabelCollection) Merge(origin string, newLabels []map[string]any) erro
 
 	// Build a map of existing label names from OTHER origins (excluding this origin)
 	// This allows us to validate BEFORE mutating state
-	oldIndices, originExists := lc.origins[origin]
 	existingNamesFromOtherOrigins := make(map[any]bool)
-	for i, label := range lc.labels {
-		// Skip labels from this origin (they will be replaced)
-		isFromThisOrigin := false
-		if originExists {
-			if slices.Contains(oldIndices, i) {
-				isFromThisOrigin = true
-			}
+	for otherOrigin, originLabels := range lc.byOrigin {
+		if otherOrigin == origin {
+			continue
 		}
-
-		if !isFromThisOrigin {
+		for _, label := range originLabels {
 			if name, ok := label["name"]; ok {
 				if name == nil {
 					existingNamesFromOtherOrigins[nil] = true
@@ -101,36 +94,16 @@ func (lc *LabelCollection) Merge(origin string, newLabels []map[string]any) erro
 	}
 
 	// All validation passed, now proceed with mutation
-	// Remove labels that were previously set for this origin
-	if originExists {
-		// Mark old labels for removal by setting them to nil
-		for _, idx := range oldIndices {
-			if idx < len(lc.labels) {
-				lc.labels[idx] = nil
-			}
+	if len(labelsToAdd) > 0 {
+		if _, exists := lc.byOrigin[origin]; !exists {
+			lc.originOrder = append(lc.originOrder, origin)
 		}
-	}
-
-	// Compact the slice by removing nil entries
-	compacted := make([]map[string]*string, 0, len(lc.labels))
-	for _, label := range lc.labels {
-		if label != nil {
-			compacted = append(compacted, label)
-		}
-	}
-	lc.labels = compacted
-
-	// Add the validated new labels
-	newIndices := make([]int, 0, len(labelsToAdd))
-	for _, newLabel := range labelsToAdd {
-		lc.labels = append(lc.labels, newLabel)
-		newIndices = append(newIndices, len(lc.labels)-1)
-	}
-
-	if len(newIndices) > 0 {
-		lc.origins[origin] = newIndices
+		lc.byOrigin[origin] = labelsToAdd
 	} else {
-		delete(lc.origins, origin)
+		delete(lc.byOrigin, origin)
+		lc.originOrder = slices.DeleteFunc(lc.originOrder, func(o string) bool {
+			return o == origin
+		})
 	}
 
 	return nil
@@ -140,15 +113,23 @@ func (lc *LabelCollection) All() []map[string]any {
 	lc.mu.RLock()
 	defer lc.mu.RUnlock()
 
-	result := make([]map[string]any, len(lc.labels))
-	for i := range lc.labels {
-		result[i] = make(map[string]any, len(lc.labels[i]))
-		for k, v := range lc.labels[i] {
-			if v == nil {
-				result[i][k] = nil
-			} else {
-				result[i][k] = *v
+	total := 0
+	for _, origin := range lc.originOrder {
+		total += len(lc.byOrigin[origin])
+	}
+
+	result := make([]map[string]any, 0, total)
+	for _, origin := range lc.originOrder {
+		for _, label := range lc.byOrigin[origin] {
+			copied := make(map[string]any, len(label))
+			for k, v := range label {
+				if v == nil {
+					copied[k] = nil
+				} else {
+					copied[k] = *v
+				}
 			}
+			result = append(result, copied)
 		}
 	}
 	return result
