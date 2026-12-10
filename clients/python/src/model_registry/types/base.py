@@ -59,7 +59,9 @@ class BaseResourceModel(BaseModel, ABC):
             py_props: Python properties.
             mlmd_props: Proto properties, will be modified in place.
         """
-        if not self.custom_properties:
+        # None means "not set", so the server keeps what it has. An empty mapping
+        # is sent as-is so update() can clear every custom property.
+        if self.custom_properties is None:
             return None
 
         def get_meta_type(v: SupportedTypes) -> str:
