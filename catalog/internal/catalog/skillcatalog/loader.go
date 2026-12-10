@@ -428,17 +428,21 @@ func (l *SkillLoader) syncSourceLocked(ctx context.Context, sourceID string, spe
 	ready := make([]refJob, 0, len(jobs))
 	deferred := 0
 	for _, job := range jobs {
-		k := refKey(job.repo.URL, job.ref)
+		k := refRetryKey(sourceID, job.repo.URL, job.ref)
 		configured.Add(k)
 		if !l.retryAllowed(k, now) {
 			glog.Infof("skill source %s: backing off %s@%s after repeated failures", sourceID, job.repo.URL, job.ref)
 			unsafe.addRef(job.repo.URL, job.ref)
+			// The ref did not index this sync, so the source is not fully
+			// available. Report it instead of writing a clean status that would
+			// hide a ref that keeps failing.
+			errs = append(errs, fmt.Sprintf("%s@%s: skipped after repeated indexing failures; retried when the backoff expires", job.repo.URL, job.ref))
 			deferred++
 			continue
 		}
 		ready = append(ready, job)
 	}
-	l.pruneRefRetries(configured)
+	l.pruneRefRetries(sourceID, configured)
 
 	results := resolveJobsConcurrently(ctx, ready, l.limits.MaxResolveWorkers, l.sem, l.resolver, l.credentialsForRepo, knownCommit)
 
@@ -450,16 +454,17 @@ func (l *SkillLoader) syncSourceLocked(ctx context.Context, sourceID string, spe
 	indexed, skipped := 0, 0
 	for _, res := range results {
 		k := refKey(res.repo.URL, res.ref)
+		retryKey := refRetryKey(sourceID, res.repo.URL, res.ref)
 		if res.err != nil {
 			errs = append(errs, fmt.Sprintf("%s@%s: %v", res.repo.URL, res.ref, res.err))
 			unsafe.addRef(res.repo.URL, res.ref)
-			l.recordRefFailure(k, now)
+			l.recordRefFailure(retryKey, now)
 			continue
 		}
 		if res.skipped {
 			currentNames.Append(namesByRef[k]...)
 			skipped++
-			l.clearRefRetry(k)
+			l.clearRefRetry(retryKey)
 			continue
 		}
 		saveFailed := false
@@ -483,9 +488,9 @@ func (l *SkillLoader) syncSourceLocked(ctx context.Context, sourceID string, spe
 			indexed++
 		}
 		if saveFailed {
-			l.recordRefFailure(k, now)
+			l.recordRefFailure(retryKey, now)
 		} else {
-			l.clearRefRetry(k)
+			l.clearRefRetry(retryKey)
 		}
 	}
 
@@ -555,6 +560,14 @@ func skillProperty(s models.Skill, name string) string {
 
 // refKey is the map key identifying a (repository, ref) pair.
 func refKey(repoURL, ref string) string { return repoURL + "\x00" + ref }
+
+// refRetryKey is the backoff-state key: a (repository, ref) pair scoped to the
+// source that indexes it. The backoff map is shared by every source in the
+// loader, and each sync prunes the entries it did not see, so the source ID has
+// to be part of the key or one source's sync would drop another's backoff.
+func refRetryKey(sourceID, repoURL, ref string) string {
+	return sourceID + "\x00" + repoURL + "\x00" + ref
+}
 
 // refRetry tracks consecutive indexing failures of one (repository, ref) so a
 // ref that keeps failing is re-cloned with exponential backoff instead of on
@@ -627,12 +640,15 @@ func (l *SkillLoader) clearRefRetry(key string) {
 	delete(l.refRetries, key)
 }
 
-// pruneRefRetries drops backoff state for refs no longer configured.
-func (l *SkillLoader) pruneRefRetries(configured mapset.Set[string]) {
+// pruneRefRetries drops backoff state for this source's refs that are no longer
+// configured. The map is shared by every source in the loader, so entries that
+// belong to another source are left alone.
+func (l *SkillLoader) pruneRefRetries(sourceID string, configured mapset.Set[string]) {
 	l.retryMu.Lock()
 	defer l.retryMu.Unlock()
+	prefix := sourceID + "\x00"
 	for k := range l.refRetries {
-		if !configured.Contains(k) {
+		if strings.HasPrefix(k, prefix) && !configured.Contains(k) {
 			delete(l.refRetries, k)
 		}
 	}

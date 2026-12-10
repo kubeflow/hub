@@ -3,11 +3,15 @@ package skillcatalog
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
-	skillmodels "github.com/kubeflow/hub/catalog/internal/catalog/skillcatalog/models"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kubeflow/hub/catalog/internal/catalog/basecatalog"
+	skillmodels "github.com/kubeflow/hub/catalog/internal/catalog/skillcatalog/models"
+	sharedmodels "github.com/kubeflow/hub/catalog/internal/db/models"
 )
 
 type failOnceSkillRepo struct {
@@ -302,4 +306,113 @@ func TestSyncSourceLocked_SuccessClearsBackoff(t *testing.T) {
 	require.Equal(t, 3, bad.calls)
 	l.syncSourceLocked(context.Background(), "src", spec)
 	require.Equal(t, 4, bad.calls, "a success resets the backoff: a fresh failure retries immediately")
+}
+
+// recordingSourceRepo captures the status written for each source.
+type recordingSourceRepo struct {
+	noopSourceRepo
+	mu       sync.Mutex
+	statuses map[string][2]string
+}
+
+func newRecordingSourceRepo() *recordingSourceRepo {
+	return &recordingSourceRepo{statuses: map[string][2]string{}}
+}
+
+func (r *recordingSourceRepo) Save(s sharedmodels.CatalogSource) (sharedmodels.CatalogSource, error) {
+	name, status, msg := "", "", ""
+	if attrs := s.GetAttributes(); attrs != nil && attrs.Name != nil {
+		name = *attrs.Name
+	}
+	if props := s.GetProperties(); props != nil {
+		for _, p := range *props {
+			switch p.Name {
+			case "status":
+				if p.StringValue != nil {
+					status = *p.StringValue
+				}
+			case "error":
+				if p.StringValue != nil {
+					msg = *p.StringValue
+				}
+			}
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.statuses[name] = [2]string{status, msg}
+	return s, nil
+}
+
+func (r *recordingSourceRepo) status(sourceID string) (string, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	got := r.statuses[sourceID]
+	return got[0], got[1]
+}
+
+func TestSyncSourceLocked_BackoffIsPerSource(t *testing.T) {
+	repo := newFakeSkillRepo()
+	res := &failingResolver{}
+	now := time.Now()
+	l := newReconcileLoader(repo, res)
+	l.nowFunc = func() time.Time { return now }
+	spec := specWithOneRepo()
+
+	l.syncSourceLocked(context.Background(), "src-a", spec)
+	l.syncSourceLocked(context.Background(), "src-a", spec)
+	require.Equal(t, 2, res.calls, "two consecutive failures put the ref in backoff")
+
+	// The same repository and ref under a second source is a separate indexing
+	// job: another source's failures must not hold this one back.
+	l.syncSourceLocked(context.Background(), "src-b", spec)
+	require.Equal(t, 3, res.calls, "src-b attempts its own copy of the ref")
+}
+
+func TestSyncSourceLocked_BackoffSurvivesAnotherSourceSync(t *testing.T) {
+	repo := newFakeSkillRepo()
+	res := &failingResolver{}
+	now := time.Now()
+	l := newReconcileLoader(repo, res)
+	l.nowFunc = func() time.Time { return now }
+	specA := &SkillSourceSpec{
+		Repositories: []SkillRepository{{URL: "https://example.com/a.git", Refs: []string{"v1"}}},
+	}
+	specB := &SkillSourceSpec{
+		Repositories: []SkillRepository{{URL: "https://example.com/a.git", Refs: []string{"v2"}}},
+	}
+
+	l.syncSourceLocked(context.Background(), "src-a", specA)
+	l.syncSourceLocked(context.Background(), "src-a", specA)
+	require.Equal(t, 2, res.calls, "two consecutive failures put src-a's ref in backoff")
+
+	// src-b does not configure src-a's ref, so its prune pass must not drop the
+	// backoff state that src-a is relying on.
+	l.syncSourceLocked(context.Background(), "src-b", specB)
+	require.Equal(t, 3, res.calls)
+
+	now = now.Add(time.Second)
+	l.syncSourceLocked(context.Background(), "src-a", specA)
+	require.Equal(t, 3, res.calls, "src-a is still inside its backoff window")
+}
+
+func TestSyncSourceLocked_BackoffReportsErrorStatus(t *testing.T) {
+	repo := newFakeSkillRepo()
+	srcRepo := newRecordingSourceRepo()
+	res := &failingResolver{}
+	now := time.Now()
+	l := newReconcileLoader(repo, res)
+	l.services.CatalogSourceRepository = srcRepo
+	l.nowFunc = func() time.Time { return now }
+	spec := specWithOneRepo()
+
+	l.syncSourceLocked(context.Background(), "src", spec)
+	l.syncSourceLocked(context.Background(), "src", spec)
+	l.syncSourceLocked(context.Background(), "src", spec)
+	require.Equal(t, 2, res.calls, "the ref sits out this sync")
+
+	status, msg := srcRepo.status("src")
+	require.Equal(t, basecatalog.SourceStatusError, status,
+		"a source whose only ref is backed off has not indexed successfully")
+	require.Contains(t, msg, "backoff")
 }
