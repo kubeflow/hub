@@ -776,6 +776,17 @@ func createAccuracyMetricsArtifact(evalRecords []evaluationRecord, modelID int32
 	return metricsArtifact
 }
 
+// setInt64Property stores n in prop's int column. The column holds 32-bit values,
+// so a value outside that range is skipped with a warning instead of being stored
+// without a value.
+func setInt64Property(prop *models.Properties, artifactName string, n int64) bool {
+	if prop.SetInt64Value(n) {
+		return true
+	}
+	glog.Warningf("%s: skipping property %q: %d does not fit in a 32-bit integer", artifactName, prop.Name, n)
+	return false
+}
+
 // createEvaluationArtifact creates one evaluation-metrics artifact per complete
 // evaluations.ndjson record so callers can filter, paginate, and order run
 // history without losing record-level metadata.
@@ -799,7 +810,9 @@ func createEvaluationArtifact(evalRecord evaluationRecord, typeID int32) *dbmode
 			property.BoolValue = &typedValue
 		case json.Number:
 			if intValue, err := typedValue.Int64(); err == nil {
-				property.SetInt64Value(intValue)
+				if !setInt64Property(&property, artifactName, intValue) {
+					continue
+				}
 			} else if doubleValue, err := typedValue.Float64(); err == nil {
 				property.DoubleValue = &doubleValue
 			} else {
@@ -887,7 +900,9 @@ func createPerformanceArtifact(perfRecord performanceRecord, modelID int32, type
 		case float64:
 			prop.DoubleValue = &v
 		case int64:
-			prop.SetInt64Value(v)
+			if !setInt64Property(&prop, artifactName, v) {
+				continue
+			}
 		case int:
 			intVal := int32(v)
 			prop.IntValue = &intVal
@@ -895,7 +910,9 @@ func createPerformanceArtifact(perfRecord performanceRecord, modelID int32, type
 			prop.BoolValue = &v
 		case json.Number:
 			if n, err := v.Int64(); err == nil {
-				prop.SetInt64Value(n)
+				if !setInt64Property(&prop, artifactName, n) {
+					continue
+				}
 			} else if f, err := v.Float64(); err == nil {
 				prop.DoubleValue = &f
 			} else {
@@ -1010,7 +1027,9 @@ func createSecurityArtifact(secRecord securityEvaluationRecord, modelID int32, t
 		case float64:
 			prop.DoubleValue = &v
 		case int64:
-			prop.SetInt64Value(v)
+			if !setInt64Property(&prop, artifactName, v) {
+				continue
+			}
 		case int:
 			intVal := int32(v)
 			prop.IntValue = &intVal
@@ -1018,7 +1037,9 @@ func createSecurityArtifact(secRecord securityEvaluationRecord, modelID int32, t
 			prop.BoolValue = &v
 		case json.Number:
 			if n, err := v.Int64(); err == nil {
-				prop.SetInt64Value(n)
+				if !setInt64Property(&prop, artifactName, n) {
+					continue
+				}
 			} else if f, err := v.Float64(); err == nil {
 				prop.DoubleValue = &f
 			} else {
