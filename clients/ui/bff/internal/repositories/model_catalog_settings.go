@@ -32,6 +32,7 @@ var (
 	ErrCannotDeleteDefaultSource = errors.New("cannot delete the default source")
 	ErrCatalogIDTooLong          = errors.New("catalog source ID exceeds maximum length for secret name")
 	ErrCatalogIdInvalid          = errors.New("catalog source ID must contain at least one letter or digit")
+	ErrCatalogIdReserved         = errors.New("catalog source ID is reserved")
 	ErrCannotChangeType          = errors.New("cannot change catalog source type")
 	ErrValidationFailed          = errors.New("validation failed")
 	ErrCatalogSourceConflict     = errors.New("catalog source was modified by another request")
@@ -174,7 +175,7 @@ func (r *ModelCatalogSettingsRepository) CreateCatalogSourceConfig(
 
 	switch payload.Type {
 	case CatalogTypeYaml:
-		yamlFileName = fmt.Sprintf("%s.yaml", payload.Id)
+		yamlFileName = catalogSourceDataKey(payload.Id)
 		yamlContent[yamlFileName] = *payload.Yaml
 	case CatalogTypeHuggingFace:
 		if payload.ApiKey != nil && *payload.ApiKey != "" {
@@ -291,7 +292,7 @@ func (r *ModelCatalogSettingsRepository) UpdateCatalogSourceConfig(
 		case CatalogTypeYaml:
 			if payload.Yaml != nil && *payload.Yaml != "" {
 				if yamlFilePath == "" {
-					yamlFilePath = fmt.Sprintf("%s.yaml", sourceId)
+					yamlFilePath = catalogSourceDataKey(sourceId)
 				}
 				userCM.Data[yamlFilePath] = *payload.Yaml
 			}
@@ -857,6 +858,13 @@ func hfSourceLabelValue(id string) string {
 
 var validCatalogIdRegex = regexp.MustCompile(`^[a-z0-9_]+$`)
 
+// catalogSourceDataKey is the ConfigMap key that holds a yaml source's catalog
+// data. Every write site derives it from the source ID, so it is defined once
+// here next to the validation that keeps it out of the reserved keys below.
+func catalogSourceDataKey(id string) string {
+	return fmt.Sprintf("%s.yaml", id)
+}
+
 func validateCatalogId(id string) error {
 	if id == "" {
 		return ErrCatalogSourceIdRequired
@@ -868,6 +876,14 @@ func validateCatalogId(id string) error {
 
 	if strings.Trim(id, "_") == "" {
 		return ErrCatalogIdInvalid
+	}
+
+	// The data key must not be the key that holds the source list itself, which
+	// a create would then write the request's yaml over. k8s.CatalogSourceKey and
+	// k8s.McpCatalogSourceKey are the reserved key in their own ConfigMap, and
+	// this validation is shared by both settings APIs.
+	if key := catalogSourceDataKey(id); key == k8s.CatalogSourceKey || key == k8s.McpCatalogSourceKey {
+		return fmt.Errorf("%w: '%s'", ErrCatalogIdReserved, id)
 	}
 
 	if len(id) > 238 {

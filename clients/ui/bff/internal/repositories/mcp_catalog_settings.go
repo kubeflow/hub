@@ -146,7 +146,7 @@ func (r *McpCatalogSettingsRepository) CreateMcpCatalogSourceConfig(
 		return nil, fmt.Errorf("%w: '%s' already exists in user managed sources", ErrMcpCatalogSourceAlreadyExist, payload.Id)
 	}
 
-	yamlFileName := fmt.Sprintf("%s.yaml", payload.Id)
+	yamlFileName := catalogSourceDataKey(payload.Id)
 	yamlContent := make(map[string]string)
 	yamlContent[yamlFileName] = *payload.Yaml
 
@@ -237,7 +237,7 @@ func (r *McpCatalogSettingsRepository) UpdateMcpCatalogSourceConfig(
 	if !isOverridingDefault || existingUserSource != nil {
 		if payload.Yaml != nil && *payload.Yaml != "" {
 			if yamlFilePath == "" {
-				yamlFilePath = fmt.Sprintf("%s.yaml", sourceID)
+				yamlFilePath = catalogSourceDataKey(sourceID)
 			}
 			userCM.Data[yamlFilePath] = *payload.Yaml
 		}
