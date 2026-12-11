@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { FormGroup, Checkbox, Stack, StackItem } from '@patternfly/react-core';
+import { isEqual } from 'lodash-es';
 import { useNavigate } from 'react-router-dom';
 import FormSection from '~/app/pages/modelRegistry/components/pf-overrides/FormSection';
 import { ManageSourceFormLayout } from '~/app/shared/catalogSettings';
@@ -7,6 +8,7 @@ import { mcpCatalogSettingsUrl } from '~/app/routes/mcpCatalogSettings/mcpCatalo
 import { isMcpFormValid } from '~/app/pages/mcpCatalogSettings/utils/validation';
 import { useManageMcpSourceData } from '~/app/pages/mcpCatalogSettings/useManageMcpSourceData';
 import { useMcpSourcePreview } from '~/app/pages/mcpCatalogSettings/useMcpSourcePreview';
+import { useNotification } from '~/app/hooks/useNotification';
 import {
   MCP_FORM_LABELS,
   MCP_DESCRIPTION_TEXT,
@@ -43,7 +45,13 @@ const McpManageSourceForm: React.FC<McpManageSourceFormProps> = ({
   const [formData, setData] = useManageMcpSourceData(existingData);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<Error | undefined>(undefined);
-  const { apiState, refreshMcpCatalogSourceConfigs } = React.useContext(McpCatalogSettingsContext);
+  const { apiState, refreshMcpCatalogSourceConfigs, refreshMcpCatalogSources } =
+    React.useContext(McpCatalogSettingsContext);
+
+  const initialFormData = React.useRef(formData);
+  const isUnchanged = isEditMode && isEqual(formData, initialFormData.current);
+
+  const notification = useNotification();
 
   const preview = useMcpSourcePreview({
     formData,
@@ -59,20 +67,31 @@ const McpManageSourceForm: React.FC<McpManageSourceFormProps> = ({
       setSubmitError(new Error('API is not available'));
       return;
     }
+    if (isUnchanged) {
+      return;
+    }
     setIsSubmitting(true);
     setSubmitError(undefined);
 
     try {
       const sourceConfig = transformMcpFormDataToConfig(formData, existingSourceConfig);
       const payload = getMcpPayloadForConfig(sourceConfig, isEditMode);
-
       if (isEditMode) {
         await apiState.api.updateMcpCatalogSourceConfig({}, formData.id, payload);
+        try {
+          await apiState.api.clearMcpCatalogSourceStatus({}, formData.id);
+        } catch {
+          notification.warning(
+            'Source saved, but status reset failed',
+            'Configuration changes were saved, but the previous source status could not be cleared. The displayed status may still reflect the previous configuration.',
+          );
+        }
       } else {
         await apiState.api.createMcpCatalogSourceConfig({}, payload);
       }
 
       refreshMcpCatalogSourceConfigs();
+      refreshMcpCatalogSources();
       navigate(mcpCatalogSettingsUrl());
     } catch (error) {
       setSubmitError(error instanceof Error ? error : new Error(MCP_ERROR_MESSAGES.SAVE_FAILED));
@@ -92,7 +111,7 @@ const McpManageSourceForm: React.FC<McpManageSourceFormProps> = ({
         <McpManageSourceFormFooter
           submitLabel={isEditMode ? 'Save' : 'Add'}
           submitError={submitError}
-          isSubmitDisabled={!isFormComplete || isSubmitting}
+          isSubmitDisabled={!isFormComplete || isSubmitting || isUnchanged}
           isSubmitting={isSubmitting}
           onSubmit={handleSubmit}
           onCancel={handleCancel}
