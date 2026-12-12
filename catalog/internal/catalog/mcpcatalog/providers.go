@@ -391,20 +391,23 @@ func (ys *yamlMCPServer) ToMCPServerProviderRecord() MCPServerProviderRecord {
 		properties = append(properties, mrmodels.NewStringProperty("license", humanReadableLicense, false))
 	}
 	// All four are published to clients as link targets, so a value that is not
-	// a web URL is dropped instead of being stored.
+	// a web URL is dropped instead of being stored. sourceCode is documented as
+	// also taking a bare "org/repo" reference, so for that one only the scheme
+	// is restricted.
 	for _, link := range []struct {
-		name  string
-		value *string
+		name     string
+		value    *string
+		validate func(string) error
 	}{
-		{"license_link", ys.LicenseLink},
-		{"documentationUrl", ys.DocumentationUrl},
-		{"repositoryUrl", ys.RepositoryUrl},
-		{"sourceCode", ys.SourceCode},
+		{"license_link", ys.LicenseLink, basecatalog.ValidateLinkURI},
+		{"documentationUrl", ys.DocumentationUrl, basecatalog.ValidateLinkURI},
+		{"repositoryUrl", ys.RepositoryUrl, basecatalog.ValidateLinkURI},
+		{"sourceCode", ys.SourceCode, basecatalog.ValidateLinkURIOrReference},
 	} {
 		if link.value == nil {
 			continue
 		}
-		if err := basecatalog.ValidateLinkURI(*link.value); err != nil {
+		if err := link.validate(*link.value); err != nil {
 			glog.Warningf("server %q: dropping %s: %v", ys.Name, link.name, err)
 			continue
 		}

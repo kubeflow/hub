@@ -71,6 +71,38 @@ func ValidateLinkURI(uri string) error {
 	return nil
 }
 
+// ValidateLinkURIOrReference validates a metadata link field that is also
+// documented as accepting a bare reference rather than a URL, such as the
+// "org/repo" form the yaml reference gives for an MCP server's sourceCode. A
+// value without a scheme is kept as-is; one that carries a scheme still has to
+// be http/https, so it cannot be a javascript: or data: URL. Scheme-relative
+// values are rejected because they are a URL, not a reference.
+func ValidateLinkURIOrReference(uri string) error {
+	if uri == "" {
+		return fmt.Errorf("link URL cannot be empty")
+	}
+
+	parsed, err := url.Parse(uri)
+	if err != nil {
+		return fmt.Errorf("invalid link URL %q: %w", uri, err)
+	}
+
+	if parsed.Scheme == "" {
+		if strings.HasPrefix(uri, "//") {
+			return fmt.Errorf("link URL %q must have an http or https scheme", uri)
+		}
+
+		// A bare reference such as "org/repo" is not a link target.
+		return nil
+	}
+
+	if !slices.Contains(ValidLinkURISchemes, parsed.Scheme) {
+		return fmt.Errorf("link URL %q has unsupported scheme %q (valid schemes: %v)", uri, parsed.Scheme, ValidLinkURISchemes)
+	}
+
+	return nil
+}
+
 // supportedOperators defines the valid operators for named query field filters
 var supportedOperators = map[string]bool{
 	"=":      true,

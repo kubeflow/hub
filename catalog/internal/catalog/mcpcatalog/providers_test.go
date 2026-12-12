@@ -1291,3 +1291,50 @@ func TestYamlMCPServerLinkURIValidation(t *testing.T) {
 		})
 	}
 }
+
+// sourceCode is documented as a source code location that may be a bare
+// "org/repo" reference rather than a URL, so it is not held to the http(s)
+// requirement the other link properties are.
+func TestYamlMCPServerSourceCodeReference(t *testing.T) {
+	sourceCodeProp := func(t *testing.T, record MCPServerProviderRecord) *string {
+		t.Helper()
+		require.NotNil(t, record.Server)
+		require.NotNil(t, record.Server.Properties)
+		for _, prop := range *record.Server.Properties {
+			if prop.Name == "sourceCode" {
+				return prop.StringValue
+			}
+		}
+		return nil
+	}
+
+	tests := []struct {
+		name  string
+		value string
+		kept  bool
+	}{
+		{name: "bare org/repo reference", value: "google/mcp", kept: true},
+		{name: "host-qualified reference", value: "github.com/google/mcp", kept: true},
+		{name: "https URL", value: "https://github.com/google/mcp", kept: true},
+		{name: "javascript URL", value: "javascript:alert(1)", kept: false},
+		{name: "data URL", value: "data:text/html,<script>alert(1)</script>", kept: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			value := tt.value
+			server := &yamlMCPServer{Name: "server-source-code", SourceCode: &value}
+
+			record := server.ToMCPServerProviderRecord()
+			require.Nil(t, record.Error)
+
+			stored := sourceCodeProp(t, record)
+			if tt.kept {
+				require.NotNil(t, stored, "sourceCode %q should be stored", tt.value)
+				assert.Equal(t, tt.value, *stored)
+			} else {
+				assert.Nil(t, stored, "sourceCode %q must not be served to clients as a link target", tt.value)
+			}
+		})
+	}
+}
