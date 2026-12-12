@@ -112,7 +112,12 @@ func yamlAgentToEntity(ya yamlAgent, sourceID string) models.Agent {
 		properties = append(properties, dbmodels.NewStringProperty("logo", *ya.Logo, false))
 	}
 	if ya.RepositoryUrl != nil {
-		properties = append(properties, dbmodels.NewStringProperty("repositoryUrl", *ya.RepositoryUrl, false))
+		// Published to clients as a link target.
+		if err := basecatalog.ValidateLinkURI(*ya.RepositoryUrl); err != nil {
+			glog.Warningf("agent %q: dropping repositoryUrl: %v", ya.Name, err)
+		} else {
+			properties = append(properties, dbmodels.NewStringProperty("repositoryUrl", *ya.RepositoryUrl, false))
+		}
 	}
 	if len(ya.Env) > 0 {
 		if jsonBytes, err := json.Marshal(ya.Env); err == nil {
