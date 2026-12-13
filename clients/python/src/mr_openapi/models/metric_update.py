@@ -41,7 +41,7 @@ class MetricUpdate(BaseModel):
     timestamp: StrictStr | None = Field(
         default=None, description="Unix timestamp in milliseconds when the metric was recorded."
     )
-    step: StrictStr | None = Field(
+    step: StrictInt | None = Field(
         default=None, description="The step number for multi-step metrics (e.g., training epochs)."
     )
     state: ArtifactState | None = ArtifactState.UNKNOWN

@@ -259,6 +259,52 @@ func TestUpsertServeModel(t *testing.T) {
 		assert.Contains(t, err.Error(), "invalid serve model pointer")
 	})
 
+	t.Run("conflict error when name is nil and externalId is duplicated", func(t *testing.T) {
+		registeredModel := &openapi.RegisteredModel{
+			Name: "dup-ext-registered-model",
+		}
+		createdModel, err := _service.UpsertRegisteredModel(registeredModel)
+		require.NoError(t, err)
+
+		servingEnv := &openapi.ServingEnvironment{
+			Name: "dup-ext-serving-env",
+		}
+		createdEnv, err := _service.UpsertServingEnvironment(servingEnv)
+		require.NoError(t, err)
+
+		modelVersion := &openapi.ModelVersion{
+			Name:              "dup-ext-model-version",
+			RegisteredModelId: *createdModel.Id,
+		}
+		createdVersion, err := _service.UpsertModelVersion(modelVersion, createdModel.Id)
+		require.NoError(t, err)
+
+		inferenceService := &openapi.InferenceService{
+			Name:                 new("dup-ext-inference-service"),
+			ServingEnvironmentId: *createdEnv.Id,
+			RegisteredModelId:    *createdModel.Id,
+		}
+		createdInfSvc, err := _service.UpsertInferenceService(inferenceService)
+		require.NoError(t, err)
+
+		first := &openapi.ServeModel{
+			ExternalId:     new("dup-serve-ext-id"),
+			ModelVersionId: *createdVersion.Id,
+		}
+		_, err = _service.UpsertServeModel(first, createdInfSvc.Id)
+		require.NoError(t, err)
+
+		duplicate := &openapi.ServeModel{
+			ExternalId:     new("dup-serve-ext-id"),
+			ModelVersionId: *createdVersion.Id,
+		}
+		result, err := _service.UpsertServeModel(duplicate, createdInfSvc.Id)
+		require.Error(t, err)
+		assert.Nil(t, result)
+		assert.ErrorIs(t, err, api.ErrConflict)
+		assert.Contains(t, err.Error(), "dup-serve-ext-id")
+	})
+
 	t.Run("unicode characters in name", func(t *testing.T) {
 		// Create prerequisites
 		registeredModel := &openapi.RegisteredModel{

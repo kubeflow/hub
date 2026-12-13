@@ -850,3 +850,37 @@ func TestEmbedMDRoundTripConversion(t *testing.T) {
 	assertion.Equal(*originalOpenAPI.ExternalId, *resultOpenAPI.ExternalId)
 	assertion.Equal(*originalOpenAPI.State, *resultOpenAPI.State)
 }
+
+func TestEmbedMDRoundTripStructCustomProperty(t *testing.T) {
+	assertion, mapper := setupEmbedMDMapper(t)
+
+	// struct_value is base64-encoded JSON on both write and read.
+	structValue := "eyJsYW5ndWFnZSI6WyJlbiIsImVzIl19" // {"language":["en","es"]}
+
+	original := &openapi.ModelVersion{
+		Name:              "struct-roundtrip",
+		RegisteredModelId: "1",
+		CustomProperties: map[string]openapi.MetadataValue{
+			"struct-prop": {
+				MetadataStructValue: &openapi.MetadataStructValue{
+					StructValue:  structValue,
+					MetadataType: "MetadataStructValue",
+				},
+			},
+		},
+	}
+
+	stored, err := mapper.MapFromModelVersion(original, new("1"))
+	require.NoError(t, err)
+	stored.(*models.ModelVersionImpl).ID = new(int32(1))
+
+	read, err := mapper.MapToModelVersion(stored)
+	require.NoError(t, err)
+	require.Contains(t, read.CustomProperties, "struct-prop")
+	require.NotNil(t, read.CustomProperties["struct-prop"].MetadataStructValue)
+	assertion.Equal(structValue, read.CustomProperties["struct-prop"].MetadataStructValue.StructValue)
+
+	// A PATCH without customProperties writes back the ones it just read.
+	_, err = mapper.MapFromModelVersion(read, new("1"))
+	assertion.NoError(err)
+}

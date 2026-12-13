@@ -195,6 +195,9 @@ func testInferenceServiceNonEditableFields(t *testing.T, service *core.ModelRegi
 	createdMV, err := service.UpsertModelVersion(mv, createdRM.Id)
 	require.NoError(t, err)
 
+	createdMV2, err := service.UpsertModelVersion(&openapi.ModelVersion{Name: "v2"}, createdRM.Id)
+	require.NoError(t, err)
+
 	se := &openapi.ServingEnvironment{Name: "test-is-se"}
 	createdSE, err := service.UpsertServingEnvironment(se)
 	require.NoError(t, err)
@@ -226,7 +229,7 @@ func testInferenceServiceNonEditableFields(t *testing.T, service *core.ModelRegi
 		Name:                 new("HACKED_NAME"),         // Should be ignored
 		ServingEnvironmentId: "999999",                   // Should be ignored
 		RegisteredModelId:    "888888",                   // Should be ignored
-		ModelVersionId:       new("777777"),              // Should work (editable)
+		ModelVersionId:       createdMV2.Id,              // Should work (editable)
 		Description:          new("Updated description"), // Should work
 		Runtime:              new("updated-runtime"),     // Should work
 	}
@@ -241,6 +244,7 @@ func testInferenceServiceNonEditableFields(t *testing.T, service *core.ModelRegi
 	assert.Equal(t, originalRegModelId, updated.RegisteredModelId, "InferenceService RegisteredModelId should not be changeable")
 	assert.Equal(t, "Updated description", *updated.Description, "InferenceService Description should be updatable")
 	assert.Equal(t, "updated-runtime", *updated.Runtime, "InferenceService Runtime should be updatable")
+	assert.Equal(t, *createdMV2.Id, *updated.ModelVersionId, "InferenceService ModelVersionId should be updatable")
 }
 
 func testServeModelNonEditableFields(t *testing.T, service *core.ModelRegistryService) {

@@ -372,33 +372,15 @@ func (qb *QueryBuilder) inferValueTypeFromInterface(value any) string {
 	case bool:
 		return BoolValueType
 	case []any:
-		return qb.inferValueTypeFromList(v)
+		for _, elem := range v {
+			if elem != nil {
+				return qb.inferValueTypeFromInterface(elem)
+			}
+		}
+		return StringValueType
 	default:
 		return StringValueType
 	}
-}
-
-// inferValueTypeFromList infers the value type of an IN list from its elements, so that
-// IN compares the same column as = would for each value. A list mixing integers and
-// floats is treated as integers, which are compared against both int_value and
-// double_value.
-func (qb *QueryBuilder) inferValueTypeFromList(values []any) string {
-	if len(values) == 0 {
-		return StringValueType
-	}
-	listType := ""
-	for _, v := range values {
-		elemType := qb.inferValueTypeFromInterface(v)
-		switch {
-		case listType == "" || listType == elemType:
-			listType = elemType
-		case (listType == IntValueType && elemType == DoubleValueType) || (listType == DoubleValueType && elemType == IntValueType):
-			listType = IntValueType
-		default:
-			return StringValueType
-		}
-	}
-	return listType
 }
 
 func (qb *QueryBuilder) buildPropertyCondition(db *gorm.DB, propRef *PropertyReference, operator string, value any) *gorm.DB {
@@ -544,12 +526,15 @@ func (qb *QueryBuilder) buildPropertyTableCondition(db *gorm.DB, propRef *Proper
 
 	db = db.Where(fmt.Sprintf("%s.name = ?", alias), propRef.Name)
 
+	valueType, inferredAsInt := qb.determinePropertyValueType(propRef, value)
+
 	if operator == "ILIKE" {
-		valueColumn := fmt.Sprintf("%s.%s", alias, propRef.ValueType)
+		if valueType == ArrayValueType {
+			valueType = StringValueType
+		}
+		valueColumn := fmt.Sprintf("%s.%s", alias, valueType)
 		return qb.buildCaseInsensitiveLikeCondition(db, valueColumn, value)
 	}
-
-	valueType, inferredAsInt := qb.determinePropertyValueType(propRef, value)
 
 	var condition conditionResult
 
@@ -723,7 +708,7 @@ func (qb *QueryBuilder) buildOperatorCondition(column string, operator string, v
 	switch operator {
 	case "=":
 		return conditionResult{condition: fmt.Sprintf("%s = ?", column), args: []any{value}}
-	case "!=":
+	case "!=", "<>":
 		return conditionResult{condition: fmt.Sprintf("%s != ?", column), args: []any{value}}
 	case ">":
 		return conditionResult{condition: fmt.Sprintf("%s > ?", column), args: []any{value}}
@@ -790,7 +775,7 @@ func (qb *QueryBuilder) buildJSONOperatorCondition(column string, operator strin
 		fallthrough
 	case "=":
 		return conditionResult{condition: fmt.Sprintf("%s IS JSON ARRAY AND %s::jsonb ? array[?]", column, column), args: []any{gorm.Expr("?|"), value}}
-	case "!=":
+	case "!=", "<>":
 		return conditionResult{condition: fmt.Sprintf("%s IS NOT JSON ARRAY OR NOT %s::jsonb ? array[?]", column, column), args: []any{gorm.Expr("?|"), value}}
 	default:
 		return qb.buildOperatorCondition(column, operator, value)

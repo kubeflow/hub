@@ -24,7 +24,7 @@ const (
 	detailSchemaVersion   = "schema_version"
 	detailSchemaDirty     = "schema_dirty"
 	detailCheckDurationMs = "check_duration_ms"
-	detailTimestamp        = "timestamp"
+	detailTimestamp       = "timestamp"
 )
 
 // HealthCheck represents a single health check
@@ -37,8 +37,9 @@ type HealthCheck struct {
 
 // HealthStatus represents the overall health status
 type HealthStatus struct {
-	Status string                 `json:"status"`
-	Checks map[string]HealthCheck `json:"checks"`
+	Status   string                 `json:"status"`
+	Checks   map[string]HealthCheck `json:"checks"`
+	ReadOnly *bool                  `json:"read_only,omitempty"`
 }
 
 // HealthChecker defines the interface for health checks
@@ -102,6 +103,16 @@ func (d *DatabaseHealthChecker) Check() HealthCheck {
 
 // GeneralReadinessHandler creates a general readiness handler with configurable health checks
 func GeneralReadinessHandler(additionalCheckers ...HealthChecker) http.Handler {
+	return generalReadinessHandler(nil, additionalCheckers...)
+}
+
+// GeneralReadinessHandlerWithReadOnly includes the configured read-only mode
+// in JSON health responses without affecting readiness.
+func GeneralReadinessHandlerWithReadOnly(readOnly bool, additionalCheckers ...HealthChecker) http.Handler {
+	return generalReadinessHandler(&readOnly, additionalCheckers...)
+}
+
+func generalReadinessHandler(readOnly *bool, additionalCheckers ...HealthChecker) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -111,8 +122,9 @@ func GeneralReadinessHandler(additionalCheckers ...HealthChecker) http.Handler {
 		start := time.Now()
 
 		health := HealthStatus{
-			Status: StatusPass,
-			Checks: make(map[string]HealthCheck),
+			Status:   StatusPass,
+			Checks:   make(map[string]HealthCheck),
+			ReadOnly: readOnly,
 		}
 
 		for _, checker := range additionalCheckers {

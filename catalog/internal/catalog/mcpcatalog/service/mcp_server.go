@@ -287,7 +287,10 @@ func (r *MCPServerRepositoryImpl) lookupServerByNameAndVersion(baseName string, 
 	return &entity, nil
 }
 
-// DeleteBySource deletes all MCP servers from a given source.
+// DeleteBySource deletes all MCP servers from a given source. Same
+// is_custom_property = false guard as applyMCPServerListFilters, so a catalog
+// entry's customProperties key named "source_id" cannot get the server deleted
+// along with another source.
 func (r *MCPServerRepositoryImpl) DeleteBySource(sourceID string) error {
 	config := r.GetConfig()
 
@@ -298,9 +301,10 @@ func (r *MCPServerRepositoryImpl) DeleteBySource(sourceID string) error {
 			utils.GetTableName(config.DB, &schema.Context{})+".id = "+
 			utils.GetTableName(config.DB, &schema.ContextProperty{})+".context_id").
 		Where(utils.GetTableName(config.DB, &schema.ContextProperty{})+".name = ? AND "+
+			utils.GetTableName(config.DB, &schema.ContextProperty{})+".is_custom_property = ? AND "+
 			utils.GetTableName(config.DB, &schema.ContextProperty{})+".string_value = ? AND "+
 			utils.GetTableName(config.DB, &schema.Context{})+".type_id = ?",
-			"source_id", sourceID, config.TypeID)
+			"source_id", false, sourceID, config.TypeID)
 
 	// Delete contexts with matching IDs
 	return config.DB.Where("id IN (?)", subQuery).Delete(&schema.Context{}).Error
@@ -380,7 +384,7 @@ func applyMCPServerListFilters(query *gorm.DB, listOptions *models.MCPServerList
 
 		joinClause := fmt.Sprintf("JOIN %s cp ON cp.context_id = %s.id", propertyTable, contextTable)
 		query = query.Joins(joinClause).
-			Where("cp.name = ? AND cp.string_value IN ?", "source_id", nonEmptySourceIDs)
+			Where("cp.name = ? AND cp.is_custom_property = ? AND cp.string_value IN ?", "source_id", false, nonEmptySourceIDs)
 	}
 
 	return query

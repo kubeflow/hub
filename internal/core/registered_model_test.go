@@ -3,8 +3,10 @@ package core_test
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"testing"
 
+	"github.com/kubeflow/hub/internal/platform/db/schema"
 	"github.com/kubeflow/hub/pkg/api"
 	"github.com/kubeflow/hub/pkg/openapi"
 	"github.com/stretchr/testify/assert"
@@ -368,8 +370,9 @@ func TestGetRegisteredModelById(t *testing.T) {
 }
 
 func TestGetRegisteredModelByInferenceService(t *testing.T) {
-	_service, cleanup := SetupModelRegistryService(t)
+	db, cleanup := setupTestDB(t)
 	defer cleanup()
+	_service := createModelRegistryService(t, db)
 
 	t.Run("successful get", func(t *testing.T) {
 		// Create a registered model
@@ -420,6 +423,10 @@ func TestGetRegisteredModelByInferenceService(t *testing.T) {
 	})
 
 	t.Run("non-existent registered model", func(t *testing.T) {
+		registeredModel, err := _service.UpsertRegisteredModel(&openapi.RegisteredModel{
+			Name: "missing-model",
+		})
+		require.NoError(t, err)
 		servingEnv, err := _service.UpsertServingEnvironment(&openapi.ServingEnvironment{
 			Name: "missing-model-env",
 		})
@@ -427,9 +434,18 @@ func TestGetRegisteredModelByInferenceService(t *testing.T) {
 		inferenceService, err := _service.UpsertInferenceService(&openapi.InferenceService{
 			Name:                 new("missing-model-inference"),
 			ServingEnvironmentId: *servingEnv.Id,
-			RegisteredModelId:    "99999",
+			RegisteredModelId:    *registeredModel.Id,
 		})
 		require.NoError(t, err)
+
+		// The API rejects a missing registered model, but older records can still reference one.
+		inferenceServiceID, err := strconv.ParseInt(*inferenceService.Id, 10, 32)
+		require.NoError(t, err)
+		update := db.Model(&schema.ContextProperty{}).
+			Where("context_id = ? AND name = ? AND is_custom_property = ?", int32(inferenceServiceID), "registered_model_id", false).
+			Update("int_value", 99999)
+		require.NoError(t, update.Error)
+		require.EqualValues(t, 1, update.RowsAffected)
 
 		result, err := _service.GetRegisteredModelByInferenceService(*inferenceService.Id)
 

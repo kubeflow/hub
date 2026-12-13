@@ -16,7 +16,7 @@ func stubHandler() http.Handler {
 }
 
 func TestWrapWithValidation_CORSDisabled(t *testing.T) {
-	handler := WrapWithValidation(nil, stubHandler())
+	handler := WrapWithValidation(nil, false, stubHandler())
 
 	req := httptest.NewRequest("GET", "/test", nil)
 	req.Header.Set("Origin", "https://evil.com")
@@ -29,7 +29,7 @@ func TestWrapWithValidation_CORSDisabled(t *testing.T) {
 }
 
 func TestWrapWithValidation_CORSEnabled(t *testing.T) {
-	handler := WrapWithValidation([]string{"https://dashboard.example.com"}, stubHandler())
+	handler := WrapWithValidation([]string{"https://dashboard.example.com"}, false, stubHandler())
 
 	req := httptest.NewRequest("GET", "/test", nil)
 	req.Header.Set("Origin", "https://dashboard.example.com")
@@ -42,7 +42,7 @@ func TestWrapWithValidation_CORSEnabled(t *testing.T) {
 }
 
 func TestWrapWithValidation_CORSAndValidation(t *testing.T) {
-	handler := WrapWithValidation([]string{"https://dashboard.example.com"}, stubHandler())
+	handler := WrapWithValidation([]string{"https://dashboard.example.com"}, false, stubHandler())
 
 	req := httptest.NewRequest("GET", "/test?name=test%00invalid", nil)
 	req.Header.Set("Origin", "https://dashboard.example.com")

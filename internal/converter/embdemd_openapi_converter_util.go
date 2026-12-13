@@ -43,7 +43,8 @@ func MapEmbedMDCustomProperties(source []models.Properties) (map[string]openapi.
 					return nil, err
 				}
 
-				customValue.MetadataStructValue = NewMetadataStructValue(string(asJSON))
+				// struct_value is base64-encoded JSON, the same format the write path decodes.
+				customValue.MetadataStructValue = NewMetadataStructValue(base64.StdEncoding.EncodeToString(asJSON))
 			} else {
 				customValue.MetadataStringValue = NewMetadataStringValue(*v.StringValue)
 			}

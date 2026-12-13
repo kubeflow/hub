@@ -2827,3 +2827,37 @@ func TestPreviewModelSourceGatedSummary(t *testing.T) {
 		assert.False(t, body.Summary.HasGatedAccessDeniedModels)
 	})
 }
+
+// TestPreviewCatalogSourceRemovesUploads checks that the uploaded multipart
+// files the router hands over are deleted before the preview returns, on both
+// the success and the validation-failure paths. The config file holds whatever
+// the caller posted, which for a Hugging Face source preview includes their API
+// key, so a file left behind keeps that credential in the server's temp
+// directory for the lifetime of the process.
+func TestPreviewCatalogSourceRemovesUploads(t *testing.T) {
+	service := newTestServiceWithSources(map[string]*model.CatalogModel{})
+
+	t.Run("success", func(t *testing.T) {
+		configFile := writeTempYAML(t, "config", "type: yaml\nincludedModels:\n  - \"*\"\n")
+		catalogDataFile := writeTempYAML(t, "catalogdata", "models:\n  - name: \"acme/granite-3b\"\n")
+
+		resp, err := service.PreviewCatalogSource(context.Background(), configFile, "100", "", "", catalogDataFile)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, resp.Code)
+
+		assert.NoFileExists(t, configFile.Name())
+		assert.NoFileExists(t, catalogDataFile.Name())
+	})
+
+	t.Run("rejected request", func(t *testing.T) {
+		configFile := writeTempYAML(t, "config", "type: yaml\n")
+		catalogDataFile := writeTempYAML(t, "catalogdata", "models: []\n")
+
+		resp, err := service.PreviewCatalogSource(context.Background(), configFile, "100", "", "bogus", catalogDataFile)
+		require.Error(t, err)
+		require.Equal(t, http.StatusBadRequest, resp.Code)
+
+		assert.NoFileExists(t, configFile.Name())
+		assert.NoFileExists(t, catalogDataFile.Name())
+	})
+}

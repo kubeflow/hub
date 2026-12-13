@@ -3,6 +3,7 @@ package inferenceservicecontroller
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -81,6 +82,17 @@ func (r *InferenceServiceController) OverrideHTTPClient(client *http.Client) {
 
 // Reconcile performs the reconciliation of the model registry based on Kubeflow InferenceService CRs
 func (r *InferenceServiceController) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	result, err := r.reconcile(ctx, req)
+	if errors.Is(err, errRegistryReadOnly) {
+		r.log.WithValues("InferenceService", req.Name, "namespace", req.Namespace).
+			Info("Model Registry is read-only; deferring metadata synchronization",
+				"retryAfter", readOnlyRequeueAfter)
+		return ctrl.Result{RequeueAfter: readOnlyRequeueAfter}, nil
+	}
+	return result, err
+}
+
+func (r *InferenceServiceController) reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	mrNamespace := r.defaultModelRegistryNamespace
 	mrIs := &openapi.InferenceService{}
 	mrApiCtx := context.Background()
@@ -139,7 +151,11 @@ func (r *InferenceServiceController) Reconcile(ctx context.Context, req ctrl.Req
 				if getErr != nil {
 					log.Info("Unable to fetch InferenceService from Model Registry during deletion", "mrIsvcId", mrIsvcId, "error", getErr)
 				} else if err := r.onDeletion(mrApiCtx, mrApi, log, mrIs); err != nil {
-					log.Error(err, "Failed to update DesiredState to UNDEPLOYED, proceeding with finalizer removal")
+					if errors.Is(err, errRegistryReadOnly) {
+						log.Info("Model Registry is read-only; registry deletion metadata remains stale, proceeding with finalizer removal")
+					} else {
+						log.Error(err, "Failed to update DesiredState to UNDEPLOYED, proceeding with finalizer removal")
+					}
 				}
 			}
 
@@ -181,12 +197,6 @@ func (r *InferenceServiceController) Reconcile(ctx context.Context, req ctrl.Req
 		}
 	}
 
-	// Retrieve or create the ServingEnvironment associated to the current namespace
-	servingEnvironment, err := r.getOrCreateServingEnvironment(mrApiCtx, log, mrApi, req.Namespace)
-	if err != nil {
-		return ctrl.Result{}, err
-	}
-
 	if okMrIsvcId {
 		// Retrieve the IS from model registry using the id
 		log.Info("Retrieving model registry InferenceService by id", "mrIsvcId", mrIsvcId)
@@ -212,7 +222,13 @@ func (r *InferenceServiceController) Reconcile(ctx context.Context, req ctrl.Req
 		}
 
 	} else if okRegisteredModelId {
-		// No corresponding InferenceService in model registry, create new one
+		// No corresponding InferenceService in model registry, create new one.
+		// Retrieve or create the ServingEnvironment associated to the current namespace.
+		servingEnvironment, err := r.getOrCreateServingEnvironment(mrApiCtx, log, mrApi, req.Namespace)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+
 		mrIs, err = r.createMRInferenceService(mrApiCtx, log, mrApi, isvc, *servingEnvironment.Id, registeredModelId, modelVersionId)
 		if err != nil {
 			return ctrl.Result{}, err
@@ -374,17 +390,25 @@ func (r *InferenceServiceController) createMRInferenceService(
 
 	isName := fmt.Sprintf("%s/%s", isvc.Name, isvc.UID)
 
-	is, _, err := mr.ModelRegistryServiceAPI.FindInferenceService(ctx).
+	is, resp, err := mr.ModelRegistryServiceAPI.FindInferenceService(ctx).
 		Name(isName).ParentResourceId(servingEnvironmentId).Execute()
+	if err != nil && (resp == nil || resp.StatusCode != http.StatusNotFound) {
+		return nil, err
+	}
 	if err != nil {
 		log.Info("Creating new model registry InferenceService", "name", isName, "registeredModelId", registeredModelId, "modelVersionId", modelVersionId)
+
+		var runtime *string
+		if isvc.Spec.Predictor.Model != nil {
+			runtime = isvc.Spec.Predictor.Model.Runtime
+		}
 
 		isCreate := openapi.InferenceServiceCreate{
 			DesiredState:         openapi.INFERENCESERVICESTATE_DEPLOYED.Ptr(),
 			ModelVersionId:       modelVersionIdPtr,
 			Name:                 &isName,
 			RegisteredModelId:    registeredModelId,
-			Runtime:              isvc.Spec.Predictor.Model.Runtime,
+			Runtime:              runtime,
 			ServingEnvironmentId: servingEnvironmentId,
 		}
 
@@ -396,7 +420,11 @@ func (r *InferenceServiceController) createMRInferenceService(
 			}
 		}
 
-		is, _, err = mr.ModelRegistryServiceAPI.CreateInferenceService(ctx).InferenceServiceCreate(isCreate).Execute()
+		var createResp *http.Response
+		is, createResp, err = mr.ModelRegistryServiceAPI.CreateInferenceService(ctx).InferenceServiceCreate(isCreate).Execute()
+		if err != nil {
+			return nil, classifyRegistryWriteError(createResp, err)
+		}
 	}
 
 	return is, err
@@ -425,23 +453,27 @@ func (r *InferenceServiceController) updateMRInferenceService(
 		MetadataStringValue: openapi.NewMetadataStringValue(url, "MetadataStringValue"),
 	}
 
-	_, _, err := mr.ModelRegistryServiceAPI.UpdateInferenceService(ctx, *mrIsvc.Id).InferenceServiceUpdate(openapi.InferenceServiceUpdate{
+	_, resp, err := mr.ModelRegistryServiceAPI.UpdateInferenceService(ctx, *mrIsvc.Id).InferenceServiceUpdate(openapi.InferenceServiceUpdate{
 		CustomProperties: mrIsvc.CustomProperties,
 	}).Execute()
 
-	return err
+	return classifyRegistryWriteError(resp, err)
 }
 
 func (r *InferenceServiceController) getOrCreateServingEnvironment(ctx context.Context, log logr.Logger, mr *openapi.APIClient, namespace string) (*openapi.ServingEnvironment, error) {
-	servingEnvironment, _, err := mr.ModelRegistryServiceAPI.FindServingEnvironment(ctx).Name(namespace).Execute()
+	servingEnvironment, resp, err := mr.ModelRegistryServiceAPI.FindServingEnvironment(ctx).Name(namespace).Execute()
+	if err != nil && (resp == nil || resp.StatusCode != http.StatusNotFound) {
+		return nil, err
+	}
 	if err != nil {
 		log.Info("ServingEnvironment not found, creating it..")
 
-		servingEnvironment, _, err = mr.ModelRegistryServiceAPI.CreateServingEnvironment(ctx).ServingEnvironmentCreate(openapi.ServingEnvironmentCreate{
+		var createResp *http.Response
+		servingEnvironment, createResp, err = mr.ModelRegistryServiceAPI.CreateServingEnvironment(ctx).ServingEnvironmentCreate(openapi.ServingEnvironmentCreate{
 			Name: namespace,
 		}).Execute()
 		if err != nil {
-			return nil, fmt.Errorf("unable to create ServingEnvironment: %w", err)
+			return nil, fmt.Errorf("unable to create ServingEnvironment: %w", classifyRegistryWriteError(createResp, err))
 		}
 	}
 
@@ -454,9 +486,13 @@ func (r *InferenceServiceController) onDeletion(ctx context.Context, mr *openapi
 	if is.DesiredState != nil && *is.DesiredState != openapi.INFERENCESERVICESTATE_UNDEPLOYED {
 		log.Info("InferenceService going to be deleted from cluster, setting desired state to UNDEPLOYED in model registry")
 
-		_, _, err = mr.ModelRegistryServiceAPI.UpdateInferenceService(ctx, *is.Id).InferenceServiceUpdate(openapi.InferenceServiceUpdate{
+		var resp *http.Response
+		_, resp, err = mr.ModelRegistryServiceAPI.UpdateInferenceService(ctx, *is.Id).InferenceServiceUpdate(openapi.InferenceServiceUpdate{
 			DesiredState: openapi.INFERENCESERVICESTATE_UNDEPLOYED.Ptr(),
 		}).Execute()
+		if err != nil {
+			return classifyRegistryWriteError(resp, err)
+		}
 	}
 	return err
 }

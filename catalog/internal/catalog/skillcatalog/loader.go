@@ -140,6 +140,16 @@ type SkillLoader struct {
 	syncLocksMu sync.Mutex
 	syncLocks   map[string]*sync.Mutex
 
+	// retryMu guards refRetries, the in-memory backoff state for refs that fail
+	// to index. Entries are keyed by (repository, ref) and live only for the
+	// process's lifetime, so a restart always grants one immediate retry.
+	retryMu    sync.Mutex
+	refRetries map[string]*refRetry
+
+	// nowFunc supplies the current time; nil means time.Now. Tests replace it
+	// to advance the backoff clock.
+	nowFunc func() time.Time
+
 	// poRefresher rebuilds the context_property_options materialized view, which is
 	// what serves GetFilterOptions. Nothing else refreshes it on the skill catalog's
 	// behalf, so without this a synced source's provider/category/labels never reach
@@ -404,35 +414,65 @@ func (l *SkillLoader) syncSourceLocked(ctx context.Context, sourceID string, spe
 	}
 	knownCommit, namesByRef := indexExistingByRef(existing)
 
-	results := resolveJobsConcurrently(ctx, jobs, l.limits.MaxResolveWorkers, l.sem, l.resolver, l.credentialsForRepo, knownCommit)
-
-	// currentNames collects the composite name of every skill still present this
-	// sync — freshly upserted or retained from a skipped (unchanged) ref. Anything
-	// else still attributed to the source is an orphan.
-	currentNames := mapset.NewSet[string]()
 	// unsafe collects what this sync could not fully determine, so orphan cleanup
 	// leaves it alone rather than turning a transient failure into permanent data
 	// loss. Everything it does not cover is still reconciled, so one flaky ref or
 	// repository does not freeze cleanup for the rest of the source.
 	unsafe := newUnsafeScope(rejectedRepos)
+
+	// Drop refs still inside their failure backoff: they are not cloned this
+	// sync, and their stored skills are protected as not fully enumerated.
+	// Backoff entries for refs no longer configured are pruned.
+	now := l.currentTime()
+	configured := mapset.NewSet[string]()
+	ready := make([]refJob, 0, len(jobs))
+	deferred := 0
+	for _, job := range jobs {
+		k := refRetryKey(sourceID, job.repo.URL, job.ref)
+		configured.Add(k)
+		if !l.retryAllowed(k, now) {
+			glog.Infof("skill source %s: backing off %s@%s after repeated failures", sourceID, job.repo.URL, job.ref)
+			unsafe.addRef(job.repo.URL, job.ref)
+			// The ref did not index this sync, so the source is not fully
+			// available. Report it instead of writing a clean status that would
+			// hide a ref that keeps failing.
+			errs = append(errs, fmt.Sprintf("%s@%s: skipped after repeated indexing failures; retried when the backoff expires", job.repo.URL, job.ref))
+			deferred++
+			continue
+		}
+		ready = append(ready, job)
+	}
+	l.pruneRefRetries(sourceID, configured)
+
+	results := resolveJobsConcurrently(ctx, ready, l.limits.MaxResolveWorkers, l.sem, l.resolver, l.credentialsForRepo, knownCommit)
+
+	// currentNames collects the composite name of every skill still present this
+	// sync — freshly upserted or retained from a skipped (unchanged) ref. Anything
+	// else still attributed to the source is an orphan.
+	currentNames := mapset.NewSet[string]()
 	var warningMsgs []string
 	indexed, skipped := 0, 0
 	for _, res := range results {
+		k := refKey(res.repo.URL, res.ref)
+		retryKey := refRetryKey(sourceID, res.repo.URL, res.ref)
 		if res.err != nil {
 			errs = append(errs, fmt.Sprintf("%s@%s: %v", res.repo.URL, res.ref, res.err))
 			unsafe.addRef(res.repo.URL, res.ref)
+			l.recordRefFailure(retryKey, now)
 			continue
 		}
 		if res.skipped {
-			currentNames.Append(namesByRef[refKey(res.repo.URL, res.ref)]...)
+			currentNames.Append(namesByRef[k]...)
 			skipped++
+			l.clearRefRetry(retryKey)
 			continue
 		}
+		saveFailed := false
 		for j := range res.skills {
 			for _, w := range res.skills[j].Skill.Warnings {
 				warningMsgs = append(warningMsgs, fmt.Sprintf("%s: %s", res.skills[j].Path, w))
 			}
-			entity := buildSkillEntity(res.skills[j], res.repo, sourceID)
+			entity := buildSkillEntity(res.skills[j], res.repo, sourceID, int32(len(res.skills)))
 			if attrs := entity.GetAttributes(); attrs != nil && attrs.Name != nil {
 				currentNames.Add(*attrs.Name)
 			}
@@ -442,9 +482,15 @@ func (l *SkillLoader) syncSourceLocked(ctx context.Context, sourceID string, spe
 			if serr != nil {
 				errs = append(errs, fmt.Sprintf("saving %s: %v", res.skills[j].Path, serr))
 				unsafe.addRef(res.repo.URL, res.ref)
+				saveFailed = true
 				continue
 			}
 			indexed++
+		}
+		if saveFailed {
+			l.recordRefFailure(retryKey, now)
+		} else {
+			l.clearRefRetry(retryKey)
 		}
 	}
 
@@ -468,8 +514,8 @@ func (l *SkillLoader) syncSourceLocked(ctx context.Context, sourceID string, spe
 	// Indexing or orphan removal above may have added or dropped property values, so
 	// the filter-options view needs rebuilding for them to be reflected.
 	l.triggerPropertyOptionsRefresh()
-	glog.Infof("skill source %s: indexed %d skills, skipped %d unchanged refs, %d warnings, %d errors",
-		sourceID, indexed, skipped, len(warningMsgs), len(errs))
+	glog.Infof("skill source %s: indexed %d skills, skipped %d unchanged refs, %d refs in backoff, %d warnings, %d errors",
+		sourceID, indexed, skipped, deferred, len(warningMsgs), len(errs))
 }
 
 // listSkillsForSource returns every skill currently attributed to sourceID. List
@@ -515,19 +561,112 @@ func skillProperty(s models.Skill, name string) string {
 // refKey is the map key identifying a (repository, ref) pair.
 func refKey(repoURL, ref string) string { return repoURL + "\x00" + ref }
 
-// indexExistingByRef groups already-indexed skills by (repository, ref), returning
-// the commit each ref was last resolved at and the composite names indexed under
-// it. All skills at one ref share a resolvedCommit and configDigest, so the last
-// one wins.
-//
-// The returned lookup reports no known commit when the repository's configuration
-// has changed since the ref was indexed, which forces a re-resolve: an unmoved ref
-// still needs re-indexing when a category, label, or include filter was edited.
-// Rows written before configDigest existed have an empty digest and so refresh
-// once on upgrade.
+// refRetryKey is the backoff-state key: a (repository, ref) pair scoped to the
+// source that indexes it. The backoff map is shared by every source in the
+// loader, and each sync prunes the entries it did not see, so the source ID has
+// to be part of the key or one source's sync would drop another's backoff.
+func refRetryKey(sourceID, repoURL, ref string) string {
+	return sourceID + "\x00" + repoURL + "\x00" + ref
+}
+
+// refRetry tracks consecutive indexing failures of one (repository, ref) so a
+// ref that keeps failing is re-cloned with exponential backoff instead of on
+// every sync.
+type refRetry struct {
+	failures  int
+	nextAfter time.Time
+}
+
+const (
+	// refRetryBaseDelay is the delay imposed after the second consecutive
+	// failure of a ref. The first failure never delays the next sync, so a
+	// transient save error recovers promptly; a permanently invalid ref is
+	// what the backoff bounds.
+	refRetryBaseDelay = 5 * time.Minute
+	// refRetryMaxDelay caps the exponential backoff, so even a ref that never
+	// recovers is retried occasionally rather than never.
+	refRetryMaxDelay = 4 * time.Hour
+)
+
+// currentTime returns the loader's clock.
+func (l *SkillLoader) currentTime() time.Time {
+	if l.nowFunc != nil {
+		return l.nowFunc()
+	}
+	return time.Now()
+}
+
+// retryAllowed reports whether a sync may attempt the ref now.
+func (l *SkillLoader) retryAllowed(key string, now time.Time) bool {
+	l.retryMu.Lock()
+	defer l.retryMu.Unlock()
+	r, ok := l.refRetries[key]
+	return !ok || !now.Before(r.nextAfter)
+}
+
+// recordRefFailure notes one more consecutive indexing failure of the ref and
+// sets its next allowed attempt. The first failure leaves the next sync
+// unblocked; from the second on, the delay doubles per failure up to
+// refRetryMaxDelay.
+func (l *SkillLoader) recordRefFailure(key string, now time.Time) {
+	l.retryMu.Lock()
+	defer l.retryMu.Unlock()
+	if l.refRetries == nil {
+		l.refRetries = map[string]*refRetry{}
+	}
+	r := l.refRetries[key]
+	if r == nil {
+		r = &refRetry{}
+		l.refRetries[key] = r
+	}
+	r.failures++
+	if r.failures >= 2 {
+		shift := r.failures - 2
+		if shift > 20 {
+			shift = 20
+		}
+		delay := refRetryBaseDelay << shift
+		if delay > refRetryMaxDelay {
+			delay = refRetryMaxDelay
+		}
+		r.nextAfter = now.Add(delay)
+	}
+}
+
+// clearRefRetry drops the ref's backoff state after a successful sync of it.
+func (l *SkillLoader) clearRefRetry(key string) {
+	l.retryMu.Lock()
+	defer l.retryMu.Unlock()
+	delete(l.refRetries, key)
+}
+
+// pruneRefRetries drops backoff state for this source's refs that are no longer
+// configured. The map is shared by every source in the loader, so entries that
+// belong to another source are left alone.
+func (l *SkillLoader) pruneRefRetries(sourceID string, configured mapset.Set[string]) {
+	l.retryMu.Lock()
+	defer l.retryMu.Unlock()
+	prefix := sourceID + "\x00"
+	for k := range l.refRetries {
+		if strings.HasPrefix(k, prefix) && !configured.Contains(k) {
+			delete(l.refRetries, k)
+		}
+	}
+}
+
+// indexExistingByRef groups stored skills by (repository, ref). A ref is cached
+// only when every row agrees on its commit, configuration and expected row count.
+// One saved row is not proof that the whole ref was indexed: another Save or an
+// orphan deletion may have failed, or the process may have stopped mid-sync.
+// Rows written before refSkillCount existed are reindexed once.
 func indexExistingByRef(existing []models.Skill) (knownCommitFunc, map[string][]string) {
-	commitByRef := map[string]string{}
-	digestByRef := map[string]string{}
+	type refState struct {
+		commit string
+		digest string
+		count  int32
+		valid  bool
+	}
+	states := map[string]refState{}
 	namesByRef := map[string][]string{}
 	for _, s := range existing {
 		name, repo, version, commit, digest := skillRefInfo(s)
@@ -536,17 +675,29 @@ func indexExistingByRef(existing []models.Skill) (knownCommitFunc, map[string][]
 		}
 		k := refKey(repo, version)
 		namesByRef[k] = append(namesByRef[k], name)
-		if commit != "" {
-			commitByRef[k] = commit
+		var count int32
+		if props := s.GetProperties(); props != nil {
+			for _, p := range *props {
+				if p.Name == propRefSkillCount && !p.IsCustomProperty && p.IntValue != nil {
+					count = *p.IntValue
+				}
+			}
 		}
-		digestByRef[k] = digest
+		current := refState{commit: commit, digest: digest, count: count,
+			valid: commit != "" && digest != "" && count > 0}
+		if previous, ok := states[k]; ok {
+			current.valid = current.valid && previous.valid &&
+				previous.commit == commit && previous.digest == digest && previous.count == count
+		}
+		states[k] = current
 	}
 	known := func(repo SkillRepository, ref string) string {
 		k := refKey(repo.URL, ref)
-		if digestByRef[k] != configDigest(repo) {
+		state := states[k]
+		if !state.valid || int64(state.count) != int64(len(namesByRef[k])) || state.digest != configDigest(repo) {
 			return ""
 		}
-		return commitByRef[k]
+		return state.commit
 	}
 	return known, namesByRef
 }

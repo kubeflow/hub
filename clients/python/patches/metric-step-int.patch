@@ -1,0 +1,39 @@
+diff --git a/clients/python/src/mr_openapi/models/metric.py b/clients/python/src/mr_openapi/models/metric.py
+index d529c53..30f56d5 100644
+--- a/clients/python/src/mr_openapi/models/metric.py
++++ b/clients/python/src/mr_openapi/models/metric.py
+@@ -38,7 +38,7 @@ class Metric(BaseModel):
+     artifact_type: Optional[StrictStr] = Field(default='metric', alias="artifactType")
+     value: Optional[Union[StrictFloat, StrictInt]] = Field(default=None, description="The numeric value of the metric.")
+     timestamp: Optional[StrictStr] = Field(default=None, description="Unix timestamp in milliseconds when the metric was recorded.")
+-    step: Optional[StrictStr] = Field(default=None, description="The step number for multi-step metrics (e.g., training epochs).")
++    step: Optional[StrictInt] = Field(default=None, description="The step number for multi-step metrics (e.g., training epochs).")
+     state: Optional[ArtifactState] = ArtifactState.UNKNOWN
+     __properties: ClassVar[List[str]] = ["customProperties", "description", "externalId", "name", "id", "createTimeSinceEpoch", "lastUpdateTimeSinceEpoch", "artifactType", "value", "timestamp", "step", "state"]
+ 
+diff --git a/clients/python/src/mr_openapi/models/metric_create.py b/clients/python/src/mr_openapi/models/metric_create.py
+index e3f6a85..072ff4e 100644
+--- a/clients/python/src/mr_openapi/models/metric_create.py
++++ b/clients/python/src/mr_openapi/models/metric_create.py
+@@ -35,7 +35,7 @@ class MetricCreate(BaseModel):
+     artifact_type: Optional[StrictStr] = Field(default='metric', alias="artifactType")
+     value: Optional[Union[StrictFloat, StrictInt]] = Field(default=None, description="The numeric value of the metric.")
+     timestamp: Optional[StrictStr] = Field(default=None, description="Unix timestamp in milliseconds when the metric was recorded.")
+-    step: Optional[StrictStr] = Field(default=None, description="The step number for multi-step metrics (e.g., training epochs).")
++    step: Optional[StrictInt] = Field(default=None, description="The step number for multi-step metrics (e.g., training epochs).")
+     state: Optional[ArtifactState] = ArtifactState.UNKNOWN
+     __properties: ClassVar[List[str]] = ["customProperties", "description", "externalId", "name", "artifactType", "value", "timestamp", "step", "state"]
+ 
+diff --git a/clients/python/src/mr_openapi/models/metric_update.py b/clients/python/src/mr_openapi/models/metric_update.py
+index b8bbc27..7c28a47 100644
+--- a/clients/python/src/mr_openapi/models/metric_update.py
++++ b/clients/python/src/mr_openapi/models/metric_update.py
+@@ -34,7 +34,7 @@ class MetricUpdate(BaseModel):
+     artifact_type: Optional[StrictStr] = Field(default='metric', alias="artifactType")
+     value: Optional[Union[StrictFloat, StrictInt]] = Field(default=None, description="The numeric value of the metric.")
+     timestamp: Optional[StrictStr] = Field(default=None, description="Unix timestamp in milliseconds when the metric was recorded.")
+-    step: Optional[StrictStr] = Field(default=None, description="The step number for multi-step metrics (e.g., training epochs).")
++    step: Optional[StrictInt] = Field(default=None, description="The step number for multi-step metrics (e.g., training epochs).")
+     state: Optional[ArtifactState] = ArtifactState.UNKNOWN
+     __properties: ClassVar[List[str]] = ["customProperties", "description", "externalId", "artifactType", "value", "timestamp", "step", "state"]
+ 

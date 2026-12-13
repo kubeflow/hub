@@ -3,13 +3,13 @@ approvers:
   - Al-Pragliola
   - andreyvelich  # noqa(kubeflow-hub-team)
   - dbasunag
-  - ederign
   - jonburdo
   - pboyd
   - rareddy
   - tarilabs
 emeritus_approvers:
   - ckadner
+  - ederign
   - Tomcli
   - zijianjoy
 reviewers:

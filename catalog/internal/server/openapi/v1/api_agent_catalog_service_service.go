@@ -35,14 +35,20 @@ func (s *AgentCatalogServiceAPIService) FindAgents(ctx context.Context, name str
 		return ErrorResponse(http.StatusBadRequest, err), err
 	}
 
+	if len(source) == 1 && source[0] == "" {
+		source = nil
+	}
 	if len(sourceLabel) == 1 && sourceLabel[0] == "" {
 		sourceLabel = nil
 	}
 
-	var sourceIDs []string
-	if len(source) > 0 {
-		sourceIDs = source
-	} else if len(sourceLabel) > 0 && s.sources != nil {
+	if len(source) > 0 && len(sourceLabel) > 0 {
+		err := errors.New("source and sourceLabel cannot be used together")
+		return ErrorResponse(http.StatusBadRequest, err), err
+	}
+
+	sourceIDs := source
+	if len(sourceIDs) == 0 && len(sourceLabel) > 0 && s.sources != nil {
 		matched := s.sources.ByLabel(sourceLabel)
 		if len(matched) == 0 {
 			return Response(http.StatusOK, model.AgentList{
