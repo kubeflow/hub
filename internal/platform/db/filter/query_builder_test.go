@@ -1,6 +1,7 @@
 package filter
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -229,4 +230,109 @@ func TestInOperatorTypeInference(t *testing.T) {
 		assert.Equal(t, StringValueType, qb.inferValueTypeFromInterface([]any{}))
 		assert.Equal(t, IntValueType, qb.inferValueTypeFromInterface([]any{nil, int64(42)}))
 	})
+}
+
+type relatedArtifactMappingStub struct{}
+
+func (s *relatedArtifactMappingStub) GetMLMDEntityType(_ RestEntityType) EntityType {
+	return EntityTypeContext
+}
+
+func (s *relatedArtifactMappingStub) GetPropertyDefinitionForRestEntity(_ RestEntityType, propertyName string) PropertyDefinition {
+	if path, found := strings.CutPrefix(propertyName, "artifacts."); found {
+		return PropertyDefinition{
+			Location:          RelatedEntity,
+			Column:            path,
+			RelatedEntityType: RelatedEntityArtifact,
+			RelatedProperty:   path,
+		}
+	}
+	return PropertyDefinition{Location: Custom, ValueType: StringValueType, Column: propertyName}
+}
+
+func (s *relatedArtifactMappingStub) IsChildEntity(_ RestEntityType) bool {
+	return false
+}
+
+func TestInOperatorMixedTypes(t *testing.T) {
+	db, err := gorm.Open(postgres.New(postgres.Config{
+		DSN: "host=localhost user=test dbname=test sslmode=disable",
+	}), &gorm.Config{DryRun: true, DisableAutomaticPing: true})
+	require.NoError(t, err)
+
+	tests := []struct {
+		name         string
+		query        string
+		related      bool
+		wantSQL      []string
+		notWantSQL   []string
+		wantVarsTail []any
+	}{
+		{
+			name:         "int and string values each use their own column",
+			query:        "epoch_count IN (100, 'foo')",
+			wantSQL:      []string{"int_value IN ($2)", "double_value IN ($3)", "string_value IN ($4)"},
+			wantVarsTail: []any{int64(100), int64(100), "foo"},
+		},
+		{
+			name:         "a float before an int does not hide the int",
+			query:        "epoch_count IN (50.5, 100)",
+			wantSQL:      []string{"double_value IN ($2)", "int_value IN ($3)", "double_value IN ($4)"},
+			wantVarsTail: []any{50.5, int64(100), int64(100)},
+		},
+		{
+			name:         "values are grouped by type",
+			query:        "flag IN (1, 'a', 2, true, 'b')",
+			wantSQL:      []string{"int_value IN ($2,$3)", "double_value IN ($4,$5)", "string_value IN ($6,$7)", "bool_value IN ($8)"},
+			wantVarsTail: []any{int64(1), int64(2), int64(1), int64(2), "a", "b", true},
+		},
+		{
+			name:         "explicit type is used for every value",
+			query:        "epoch_count.int_value IN (100, 'foo')",
+			wantSQL:      []string{"int_value IN ($2,$3)"},
+			notWantSQL:   []string{"string_value", "double_value"},
+			wantVarsTail: []any{int64(100), "foo"},
+		},
+		{
+			name:         "inside OR",
+			query:        "epoch_count IN (100, 'foo') OR framework = 'x'",
+			wantSQL:      []string{"int_value IN ($2)", "double_value IN ($3)", "string_value IN ($4)", "string_value = $6"},
+			wantVarsTail: []any{int64(100), int64(100), "foo", "framework", "x"},
+		},
+		{
+			name:         "related artifact property",
+			query:        "artifacts.epoch_count IN (100, 'foo')",
+			related:      true,
+			wantSQL:      []string{"int_value IN ($2)", "double_value IN ($3)", "string_value IN ($4)"},
+			wantVarsTail: []any{int64(100), int64(100), "foo"},
+		},
+		{
+			name:         "related artifact properties combined with AND",
+			query:        "artifacts.epoch_count IN (100, 'foo') AND artifacts.format = 'onnx'",
+			related:      true,
+			wantSQL:      []string{"int_value IN ($3)", "double_value IN ($4)", "string_value IN ($5)", "string_value = $6"},
+			wantVarsTail: []any{int64(100), int64(100), "foo", "onnx"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expr, err := Parse(tt.query)
+			require.NoError(t, err)
+			qb := &QueryBuilder{entityType: EntityTypeContext, tablePrefix: "Context"}
+			if tt.related {
+				qb = NewQueryBuilderForRestEntity("CatalogModel", &relatedArtifactMappingStub{})
+			}
+			stmt := qb.BuildQuery(db.Table("Context"), expr).Find(&[]struct{ ID int32 }{}).Statement
+			sql := stmt.SQL.String()
+			for _, s := range tt.wantSQL {
+				assert.Contains(t, sql, s)
+			}
+			for _, s := range tt.notWantSQL {
+				assert.NotContains(t, sql, s)
+			}
+			require.GreaterOrEqual(t, len(stmt.Vars), len(tt.wantVarsTail))
+			assert.Equal(t, tt.wantVarsTail, stmt.Vars[len(stmt.Vars)-len(tt.wantVarsTail):])
+		})
+	}
 }

@@ -776,6 +776,12 @@ func TestModelVersionRepository_FilterQuery(t *testing.T) {
 		`accuracy IN (0.95, 0.89)`:            {"pytorch-model-version", "tensorflow-model-version"},
 		`framework IN ("pytorch", "sklearn")`: {"pytorch-model-version", "sklearn-model-version"},
 		`epoch_count.int_value IN (50, 25)`:   {"tensorflow-model-version", "sklearn-model-version"},
+		// A list with mixed types matches each value the way = would.
+		`epoch_count IN (100, "foo")`:  {"pytorch-model-version"},
+		`epoch_count IN ("foo", 25)`:   {"sklearn-model-version"},
+		`epoch_count IN (50.5, 100)`:   {"pytorch-model-version"},
+		`framework IN ("pytorch", 25)`: {"pytorch-model-version"},
+		`epoch_count IN ()`:            nil,
 	} {
 		t.Run("InFilter/"+filterQuery, func(t *testing.T) {
 			pageSize := int32(10)
