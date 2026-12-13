@@ -310,3 +310,40 @@ func TestAgentLoaderTemplateSaveFlow_ReloadWithNoTemplatesRemovesAll(t *testing.
 	templatesAfter := listTemplatesForParent(t, services, agentID)
 	assert.Empty(t, templatesAfter, "stale template artifacts must be cleared when the reloaded agent declares no templates")
 }
+
+func TestAgentLoaderUpdateServices_StopsRunningWatchers(t *testing.T) {
+	_, oldServices, cleanup := setupAgentLoaderTest(t)
+	defer cleanup()
+
+	_, newServices, cleanupNew := setupAgentLoaderTest(t)
+	defer cleanupNew()
+
+	tmpDir := t.TempDir()
+	agentsFile, sourcesFile := writeAgentSourceFiles(t, tmpDir, `agents:
+  - name: "initial-agent"
+    description: "Initial agent"
+`)
+
+	baseLoader := basecatalog.NewBaseLoader([]string{sourcesFile})
+	loader := NewAgentLoader(oldServices, baseLoader)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runAgentLeaderOperations(ctx, t, baseLoader, loader)
+
+	// Replace services while watcher goroutines are still alive under ctx.
+	loader.UpdateServices(newServices)
+	assert.Equal(t, newServices, loader.services)
+
+	// Because UpdateServices stopped the running watcher goroutines, modifying the
+	// YAML file must not write to either oldServices or newServices.
+	require.NoError(t, os.WriteFile(agentsFile, []byte(`agents:
+  - name: "post-update-agent"
+    description: "Should not be loaded by stopped watcher"
+`), 0644))
+
+	time.Sleep(1500 * time.Millisecond)
+
+	_, err := newServices.AgentRepository.GetByName("test_agent_catalog:post-update-agent")
+	assert.Error(t, err, "stopped watcher must not load changes after UpdateServices")
+}

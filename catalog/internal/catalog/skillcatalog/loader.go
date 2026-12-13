@@ -134,6 +134,11 @@ type SkillLoader struct {
 	tickerMu sync.Mutex
 	tickerWG *sync.WaitGroup
 
+	// syncWG tracks initial per-source sync goroutines launched by
+	// PerformLeaderOperations so UpdateServices can drain them before replacing
+	// l.services. Add and Wait are both serialized by termMu.
+	syncWG sync.WaitGroup
+
 	// syncLocks serializes syncs of the same source so a periodic tick cannot
 	// interleave its DeleteBySource+reindex with a concurrent sync (another tick,
 	// or a reload-triggered PerformLeaderOperations) and drop or duplicate rows.
@@ -250,6 +255,20 @@ func NewSkillLoader(services Services, state basecatalog.LoaderState, opts ...Lo
 	return l
 }
 
+// UpdateServices stops any active sync workers from the current leader term,
+// waits for them to exit, and replaces the loader's repository references after
+// a database reconnect.
+func (l *SkillLoader) UpdateServices(services Services) {
+	l.termMu.Lock()
+	defer l.termMu.Unlock()
+
+	l.setCloser(nil)
+	l.setPropertyOptionsRefresher(nil)
+	l.swapWG().Wait()
+	l.syncWG.Wait()
+	l.services = services
+}
+
 func (l *SkillLoader) ParseAllConfigs() error {
 	glog.Info("Initializing skill loader - parsing configs")
 	for _, path := range l.state.Paths() {
@@ -326,8 +345,10 @@ func (l *SkillLoader) PerformLeaderOperations(ctx context.Context, allKnownSourc
 		// every source's initial index is built before readiness is signalled;
 		// clone concurrency across sources stays bounded by the global in-flight
 		// clone semaphore.
+		l.syncWG.Add(1)
 		l.state.TrackWrite()
 		go func(id string, spec *SkillSourceSpec) {
+			defer l.syncWG.Done()
 			defer l.state.WriteComplete()
 			l.syncSource(ctx, id, spec)
 		}(id, spec)

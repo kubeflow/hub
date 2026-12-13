@@ -799,3 +799,75 @@ func TestPerformLeaderOperations_RefreshesPropertyOptionsAfterSync(t *testing.T)
 		return atomic.LoadInt64(&po.refreshes) > 0
 	}, 5*time.Second, 50*time.Millisecond, "property options view was never refreshed after sync")
 }
+
+// ctxBlockingResolver blocks inside Resolve until ctx is canceled, letting tests
+// verify that UpdateServices stops active sync workers before swapping services.
+type ctxBlockingResolver struct {
+	started chan struct{}
+	exited  chan struct{}
+	once    sync.Once
+}
+
+func (r *ctxBlockingResolver) Resolve(ctx context.Context, _ SkillRepository, _ string, _ *Credentials) ([]ResolvedSkill, error) {
+	r.once.Do(func() { close(r.started) })
+	<-ctx.Done()
+	close(r.exited)
+	return nil, ctx.Err()
+}
+
+func (r *ctxBlockingResolver) RemoteCommit(context.Context, SkillRepository, string, *Credentials) (string, error) {
+	return "", nil
+}
+
+func TestSkillLoaderUpdateServices_StopsRunningWorkers(t *testing.T) {
+	oldRepo := newFakeSkillRepo()
+	newRepo := newFakeSkillRepo()
+	resolver := &ctxBlockingResolver{
+		started: make(chan struct{}),
+		exited:  make(chan struct{}),
+	}
+
+	l := newLeaderOpsLoader(gitSourceWithInterval("a", 60), resolver, oldRepo)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	require.NoError(t, l.PerformLeaderOperations(ctx, mapset.NewSet[string]()))
+
+	select {
+	case <-resolver.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("initial sync worker did not start")
+	}
+
+	prevTickerWG := l.currentWG()
+
+	done := make(chan struct{})
+	go func() {
+		l.UpdateServices(Services{SkillRepository: newRepo, CatalogSourceRepository: noopSourceRepo{}})
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("UpdateServices timed out waiting for workers to stop")
+	}
+
+	// Both the initial sync worker and the periodic ticker worker must already have exited
+	// before UpdateServices returned.
+	select {
+	case <-resolver.exited:
+	default:
+		t.Fatal("initial sync worker was still running when UpdateServices returned")
+	}
+
+	tickerDone := make(chan struct{})
+	go func() { prevTickerWG.Wait(); close(tickerDone) }()
+	select {
+	case <-tickerDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("periodic sync ticker worker was still running when UpdateServices returned")
+	}
+
+	assert.Equal(t, newRepo, l.services.SkillRepository)
+}

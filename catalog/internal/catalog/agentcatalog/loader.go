@@ -24,6 +24,9 @@ type AgentLoader struct {
 
 	closerMu sync.Mutex
 	closer   func()
+
+	termMu   sync.Mutex
+	workerWG sync.WaitGroup
 }
 
 func (l *AgentLoader) setCloser(closer func()) {
@@ -44,6 +47,18 @@ func NewAgentLoader(services Services, state basecatalog.LoaderState) *AgentLoad
 	}
 }
 
+// UpdateServices stops any active YAML watcher workers from the current leader
+// term, waits for them to exit, and replaces the loader's repository references
+// after a database reconnect.
+func (l *AgentLoader) UpdateServices(services Services) {
+	l.termMu.Lock()
+	defer l.termMu.Unlock()
+
+	l.setCloser(nil)
+	l.workerWG.Wait()
+	l.services = services
+}
+
 func (l *AgentLoader) ParseAllConfigs() error {
 	glog.Infof("Initializing %s loader - parsing configs", "agent")
 
@@ -60,12 +75,16 @@ func (l *AgentLoader) ParseAllConfigs() error {
 func (l *AgentLoader) PerformLeaderOperations(ctx context.Context, allKnownSourceIDs mapset.Set[string]) error {
 	glog.Infof("%s loader performing leader operations", "agent")
 
+	l.termMu.Lock()
+	defer l.termMu.Unlock()
+
 	ctx, cancel := context.WithCancel(ctx)
 	l.setCloser(cancel)
 	// Drain in-flight writes from the previous invocation before running cleanup,
 	// so a concurrent write from an old goroutine cannot re-insert data that
 	// cleanup is about to remove.
 	l.state.WaitForInflightWrites(30 * time.Second)
+	l.workerWG.Wait()
 
 	if err := l.removeAgentsFromMissingSources(allKnownSourceIDs); err != nil {
 		glog.Errorf("error removing agents from missing sources: %v", err)
@@ -85,7 +104,11 @@ func (l *AgentLoader) PerformLeaderOperations(ctx context.Context, allKnownSourc
 		sourceID := id
 		src := source
 		l.state.TrackWrite() // released after the initial load completes
-		go l.watchAndLoadFromYAML(ctx, sourceID, src)
+		l.workerWG.Add(1)
+		go func(id string, s basecatalog.PluginSource) {
+			defer l.workerWG.Done()
+			l.watchAndLoadFromYAML(ctx, id, s)
+		}(sourceID, src)
 	}
 
 	glog.Infof("%s loader leader operations launched", "agent")
