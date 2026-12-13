@@ -825,6 +825,16 @@ func TestModelVersionRepository_FilterQueryNameIsLiteral(t *testing.T) {
 		{filterQuery: `name ILIKE "vx1"`, want: []string{"vX1"}},
 		{filterQuery: `name ILIKE "VX%"`, want: []string{"vX1"}},
 		{filterQuery: `name LIKE "vX%"`, want: []string{"vX1"}},
+		// The full stored name, with the parent ID, matches too.
+		{filterQuery: fmt.Sprintf(`name = "%d:v_1"`, *savedRegisteredModel.GetID()), want: []string{"v_1"}},
+		{filterQuery: fmt.Sprintf(`name != "%d:v_1"`, *savedRegisteredModel.GetID()), want: []string{"vX1", `v\1`}},
+		{filterQuery: fmt.Sprintf(`name IN ("%d:v_1")`, *savedRegisteredModel.GetID()), want: []string{"v_1"}},
+		{filterQuery: fmt.Sprintf(`name IN ("%d:v_1", "vX1")`, *savedRegisteredModel.GetID()), want: []string{"v_1", "vX1"}},
+		{filterQuery: fmt.Sprintf(`name = "%d:v%%"`, *savedRegisteredModel.GetID()), want: nil},
+		// Numbers in a name filter are compared as text, not cast against the stored name.
+		{filterQuery: `name IN ("v_1", 5)`, want: []string{"v_1"}},
+		{filterQuery: fmt.Sprintf("name = %d", *savedRegisteredModel.GetID()), want: nil},
+		{filterQuery: fmt.Sprintf("name != %d", *savedRegisteredModel.GetID()), want: []string{"v_1", "vX1", `v\1`}},
 	}
 
 	for _, tt := range tests {
