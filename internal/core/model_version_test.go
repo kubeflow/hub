@@ -1301,3 +1301,30 @@ func TestGetModelVersionsWithFilterQuery(t *testing.T) {
 		assert.Equal(t, int32(0), result.Size)
 	})
 }
+
+func TestUpsertModelVersionMissingRegisteredModel(t *testing.T) {
+	service, cleanup := SetupModelRegistryService(t)
+	defer cleanup()
+
+	registeredModel, err := service.UpsertRegisteredModel(&openapi.RegisteredModel{Name: "parent-check-model"})
+	require.NoError(t, err)
+	version, err := service.UpsertModelVersion(&openapi.ModelVersion{Name: "v1"}, registeredModel.Id)
+	require.NoError(t, err)
+
+	t.Run("registered model does not exist", func(t *testing.T) {
+		missingID := "999999"
+		result, err := service.UpsertModelVersion(&openapi.ModelVersion{Name: "orphan"}, &missingID)
+		assert.ErrorIs(t, err, api.ErrNotFound)
+		assert.Nil(t, result)
+
+		versions, err := service.GetModelVersions(api.ListOptions{}, &missingID)
+		require.NoError(t, err)
+		assert.Empty(t, versions.Items)
+	})
+
+	t.Run("id belongs to a model version", func(t *testing.T) {
+		result, err := service.UpsertModelVersion(&openapi.ModelVersion{Name: "nested"}, version.Id)
+		assert.ErrorIs(t, err, api.ErrNotFound)
+		assert.Nil(t, result)
+	})
+}
