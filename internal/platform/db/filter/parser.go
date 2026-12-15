@@ -132,6 +132,15 @@ type PropertyReference struct {
 	PropertyDef  PropertyDefinition
 }
 
+// EscapeStringLiteral escapes a value so it can be embedded inside a
+// single-quoted string literal in a filter query. The lexer understands
+// backslash escapes, so a backslash is doubled first and a single quote
+// becomes \'. unquoteStringValue reverses both.
+func EscapeStringLiteral(value string) string {
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	return strings.ReplaceAll(value, `'`, `\'`)
+}
+
 func Parse(input string) (*FilterExpression, error) {
 	if strings.TrimSpace(input) == "" {
 		return nil, nil
