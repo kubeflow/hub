@@ -40,6 +40,9 @@ func (b *ModelRegistryService) UpsertModelVersion(modelVersion *openapi.ModelVer
 	}
 
 	if registeredModelId != nil {
+		if _, err := b.GetRegisteredModelById(*registeredModelId); err != nil {
+			return nil, err
+		}
 		modelVersion.RegisteredModelId = *registeredModelId
 	}
 
