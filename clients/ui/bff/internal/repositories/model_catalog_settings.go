@@ -373,7 +373,11 @@ func (r *ModelCatalogSettingsRepository) DeleteCatalogSourceConfig(
 
 	secretName, yamlFilePath := FindCatalogSourceProperties(userCM.Data[k8s.CatalogSourceKey], catalogSourceId)
 
-	if catalogSourceToDelete.Type == CatalogTypeHuggingFace && secretName != "" {
+	// Only the credential Secret this BFF created for the source is removed. The
+	// reference is read back from the user-managed ConfigMap, so a value that does
+	// not match the managed name is left alone rather than deleted under the BFF's
+	// own service account.
+	if catalogSourceToDelete.Type == CatalogTypeHuggingFace && secretName == huggingFaceSecretNameForCatalogId(catalogSourceId) {
 		err := client.DeleteSecret(ctx, namespace, secretName)
 		if err != nil {
 			if !apierrors.IsNotFound(err) {
@@ -587,6 +591,14 @@ func persistHuggingFaceApiKeyFromPayload(
 	rawToken, secretRef := classifyHuggingFaceApiKeyValue(apiKeyValue)
 	if rawToken != "" {
 		return upsertHuggingFaceApiKeySecret(ctx, client, namespace, catalogId, rawToken)
+	}
+	// A value that is not a token is a reference to an existing Secret, and that
+	// reference is stored in the source config and acted on later (deleting the
+	// source deletes the Secret it names). Accept only the name this BFF assigns to
+	// the source's own credential Secret, which is the only reference it hands out.
+	managedSecretName := huggingFaceSecretNameForCatalogId(catalogId)
+	if secretRef != managedSecretName {
+		return "", fmt.Errorf("%w: apiKey must be a Hugging Face access token or %q", ErrValidationFailed, managedSecretName)
 	}
 	return secretRef, nil
 }
