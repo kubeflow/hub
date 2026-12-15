@@ -3618,3 +3618,54 @@ func TestGetModelArtifactsWithFilterQuery(t *testing.T) {
 			"each page should return a different item")
 	})
 }
+
+func TestMetricTimestampFilterQuery(t *testing.T) {
+	service, cleanup := SetupModelRegistryService(t)
+	defer cleanup()
+
+	experiment, err := service.UpsertExperiment(&openapi.Experiment{Name: "timestamp-filter-experiment"})
+	require.NoError(t, err)
+	run, err := service.UpsertExperimentRun(&openapi.ExperimentRun{Name: new("timestamp-filter-run")}, experiment.Id)
+	require.NoError(t, err)
+
+	for name, timestamp := range map[string]string{
+		"accuracy": "1700000000000",
+		"loss":     "1700000005000",
+	} {
+		_, err = service.UpsertExperimentRunArtifact(&openapi.Artifact{
+			Metric: &openapi.Metric{
+				Name:      new(name),
+				Value:     new(0.5),
+				Timestamp: new(timestamp),
+				Step:      new(int64(1)),
+			},
+		}, *run.Id)
+		require.NoError(t, err)
+	}
+
+	tests := []struct {
+		filterQuery string
+		wantNames   []string
+	}{
+		{filterQuery: "timestamp = '1700000000000'", wantNames: []string{"accuracy"}},
+		{filterQuery: "timestamp > '1700000000000'", wantNames: []string{"loss"}},
+		{filterQuery: "timestamp >= '1700000000000'", wantNames: []string{"accuracy", "loss"}},
+		{filterQuery: "timestamp = '1600000000000'", wantNames: []string{}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.filterQuery, func(t *testing.T) {
+			result, err := service.GetArtifacts(openapi.ARTIFACTTYPEQUERYPARAM_METRIC, api.ListOptions{
+				FilterQuery: &tt.filterQuery,
+			}, nil)
+			require.NoError(t, err)
+
+			names := []string{}
+			for _, item := range result.Items {
+				require.NotNil(t, item.Metric)
+				names = append(names, *item.Metric.Name)
+			}
+			assert.ElementsMatch(t, tt.wantNames, names)
+		})
+	}
+}
