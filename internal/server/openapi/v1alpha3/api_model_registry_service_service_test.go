@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/kubeflow/hub/internal/platform/db/filter"
 )
 
 func TestBuildCombinedFilterQuery(t *testing.T) {
@@ -68,14 +70,14 @@ func TestBuildCombinedFilterQuery(t *testing.T) {
 			filterQuery: "",
 			nameParam:   "my-artifact's-name",
 			externalID:  "",
-			expected:    "name = 'my-artifact''s-name'",
+			expected:    `name = 'my-artifact\'s-name'`,
 		},
 		{
 			name:        "single quotes escaped in externalID",
 			filterQuery: "",
 			nameParam:   "",
 			externalID:  "ext-'123'",
-			expected:    "externalId = 'ext-''123'''",
+			expected:    `externalId = 'ext-\'123\''`,
 		},
 	}
 
@@ -83,6 +85,22 @@ func TestBuildCombinedFilterQuery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			result := buildCombinedFilterQuery(tc.filterQuery, tc.nameParam, tc.externalID)
 			assert.Equal(t, tc.expected, result)
+		})
+	}
+}
+
+func TestBuildCombinedFilterQueryValueRoundTrip(t *testing.T) {
+	for _, value := range []string{"it's", `back\`, `a\\b`, `it\'s`, `"`, `a"b'c`, `\"`, `\\'`} {
+		t.Run(value, func(t *testing.T) {
+			nameExpr, err := filter.Parse(buildCombinedFilterQuery("", value, ""))
+			if assert.NoError(t, err) && assert.NotNil(t, nameExpr) {
+				assert.Equal(t, value, nameExpr.Value)
+			}
+
+			externalIDExpr, err := filter.Parse(buildCombinedFilterQuery("", "", value))
+			if assert.NoError(t, err) && assert.NotNil(t, externalIDExpr) {
+				assert.Equal(t, value, externalIDExpr.Value)
+			}
 		})
 	}
 }

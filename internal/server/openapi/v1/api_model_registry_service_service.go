@@ -366,6 +366,13 @@ func (s *ModelRegistryServiceAPIService) GetModelVersionArtifacts(ctx context.Co
 	return Response(http.StatusOK, result), nil
 }
 
+// escapeFilterString escapes a value for a single-quoted filterQuery string.
+// The filter lexer reads backslash escapes, so a doubled quote ends the string early.
+func escapeFilterString(value string) string {
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	return strings.ReplaceAll(value, "'", `\'`)
+}
+
 // buildCombinedFilterQuery combines filterQuery with name and externalID parameters
 func buildCombinedFilterQuery(filterQuery, name, externalID string) string {
 	var conditions []string
@@ -377,13 +384,9 @@ func buildCombinedFilterQuery(filterQuery, name, externalID string) string {
 
 	// Add name or externalID filter (exclusive)
 	if name != "" {
-		// Escape single quotes in the name by doubling them
-		escapedName := strings.ReplaceAll(name, "'", "''")
-		conditions = append(conditions, "name = '"+escapedName+"'")
+		conditions = append(conditions, "name = '"+escapeFilterString(name)+"'")
 	} else if externalID != "" {
-		// Escape single quotes in the externalID by doubling them
-		escapedExternalID := strings.ReplaceAll(externalID, "'", "''")
-		conditions = append(conditions, "externalId = '"+escapedExternalID+"'")
+		conditions = append(conditions, "externalId = '"+escapeFilterString(externalID)+"'")
 	}
 
 	// Combine all conditions with AND
