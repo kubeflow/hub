@@ -2075,6 +2075,72 @@ func TestListDoublePropertyOrderingPagination(t *testing.T) {
 	}
 }
 
+// TestListSharedTimestampPagination walks every page of a listing ordered by
+// time when all models have the same timestamps, as catalogs generated in one
+// go do, and checks each model is returned exactly once.
+func TestListSharedTimestampPagination(t *testing.T) {
+	sharedDB, cleanup := testutils.SetupPostgresWithMigrations(t, testDatastoreSpec())
+	defer cleanup()
+	testutils.CleanupPostgresTestData(t, sharedDB)
+	defer testutils.CleanupPostgresTestData(t, sharedDB)
+
+	repo := NewCatalogModelRepository(sharedDB, getCatalogModelTypeID(t, sharedDB))
+
+	const modelCount = 25
+	const pageSize = 5
+	timestamp := int64(1736899200000)
+
+	for i := range modelCount {
+		_, err := repo.Save(&models.CatalogModelImpl{
+			Attributes: &models.CatalogModelAttributes{
+				Name:                     new(fmt.Sprintf("shared-timestamp-%02d", i)),
+				CreateTimeSinceEpoch:     &timestamp,
+				LastUpdateTimeSinceEpoch: &timestamp,
+			},
+		})
+		require.NoError(t, err)
+	}
+
+	for _, orderBy := range []string{"CREATE_TIME", "LAST_UPDATE_TIME"} {
+		for _, sortOrder := range []string{"ASC", "DESC"} {
+			t.Run(orderBy+" "+sortOrder, func(t *testing.T) {
+				seen := make(map[string]int, modelCount)
+				token := ""
+				for page := 0; ; page++ {
+					require.Less(t, page, modelCount, "pagination did not end after %d pages", page)
+
+					listOptions := models.CatalogModelListOptions{
+						Pagination: dbmodels.Pagination{
+							PageSize:  new(int32(pageSize)),
+							OrderBy:   new(orderBy),
+							SortOrder: new(sortOrder),
+						},
+					}
+					if token != "" {
+						listOptions.NextPageToken = new(token)
+					}
+
+					result, err := repo.List(listOptions)
+					require.NoError(t, err)
+					for _, item := range result.Items {
+						seen[*item.GetAttributes().Name]++
+					}
+
+					if result.NextPageToken == "" {
+						break
+					}
+					token = result.NextPageToken
+				}
+
+				assert.Len(t, seen, modelCount, "every model should be returned")
+				for name, count := range seen {
+					assert.Equal(t, 1, count, "%s should be returned exactly once", name)
+				}
+			})
+		}
+	}
+}
+
 func TestSortValueQueryArtifactFilterPropertyIsBound(t *testing.T) {
 	mockDB, _, err := sqlmock.New()
 	require.NoError(t, err)

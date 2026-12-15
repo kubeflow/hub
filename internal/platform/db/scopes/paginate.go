@@ -71,12 +71,20 @@ func PaginateWithOptions(value any, pagination *entity.Pagination, db *gorm.DB, 
 			}
 
 			orderByColumn := sanitizedOrderBy
+			idColumn := "id"
 			if tablePrefix != "" {
 				quotedPrefix := dbutil.QuoteTableName(db, tablePrefix)
 				orderByColumn = quotedPrefix + "." + sanitizedOrderBy
+				idColumn = quotedPrefix + ".id"
 			}
 
 			db = db.Order(fmt.Sprintf("%s %s", orderByColumn, sanitizedSortOrder))
+
+			// Rows with the same sort value must come back in ID order, because
+			// the cursor condition in buildWhereClause continues from the last ID.
+			if orderByColumn != idColumn {
+				db = db.Order(fmt.Sprintf("%s %s", idColumn, sanitizedSortOrder))
+			}
 		}
 
 		if nextPageToken != "" {
