@@ -102,7 +102,7 @@ var artifactPropertyMap = EntityPropertyMap{
 	"modelSourceId":      {Location: PropertyTable, ValueType: StringValueType, Column: "model_source_id"},
 	"modelSourceName":    {Location: PropertyTable, ValueType: StringValueType, Column: "model_source_name"},
 	"value":              {Location: PropertyTable, ValueType: DoubleValueType, Column: "value"},
-	"timestamp":          {Location: PropertyTable, ValueType: IntValueType, Column: "timestamp"},
+	"timestamp":          {Location: PropertyTable, ValueType: StringValueType, Column: "timestamp"},
 	"step":               {Location: PropertyTable, ValueType: IntValueType, Column: "step"},
 	"parameterType":      {Location: PropertyTable, ValueType: StringValueType, Column: "parameter_type"},
 	"digest":             {Location: PropertyTable, ValueType: StringValueType, Column: "digest"},
