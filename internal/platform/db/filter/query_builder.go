@@ -526,6 +526,11 @@ func (qb *QueryBuilder) buildPropertyTableCondition(db *gorm.DB, propRef *Proper
 
 	db = db.Where(fmt.Sprintf("%s.name = ?", alias), propRef.Name)
 
+	if groups, ok := qb.mixedTypeInGroups(propRef, operator, value); ok {
+		condition := qb.buildMixedTypeInCondition(alias, groups)
+		return db.Where(condition.condition, condition.args...)
+	}
+
 	valueType, inferredAsInt := qb.determinePropertyValueType(propRef, value)
 
 	if operator == "ILIKE" {
@@ -578,7 +583,9 @@ func (qb *QueryBuilder) buildPropertyTableConditionString(propRef *PropertyRefer
 
 	var condition conditionResult
 
-	if inferredAsInt {
+	if groups, ok := qb.mixedTypeInGroups(propRef, operator, value); ok {
+		condition = qb.buildMixedTypeInCondition(propertyTable, groups)
+	} else if inferredAsInt {
 		intColumn := fmt.Sprintf("%s.int_value", propertyTable)
 		doubleColumn := fmt.Sprintf("%s.double_value", propertyTable)
 		condition = qb.buildDualColumnCondition(intColumn, doubleColumn, operator, value)
@@ -692,6 +699,12 @@ func (qb *QueryBuilder) buildDualColumnCondition(intColumn, doubleColumn, operat
 }
 
 func (qb *QueryBuilder) buildValueCondition(propertyAlias string, explicitType string, operator string, value any) conditionResult {
+	if explicitType == "" {
+		if groups, ok := qb.groupInValuesByType(operator, value); ok {
+			return qb.buildMixedTypeInCondition(propertyAlias, groups)
+		}
+	}
+
 	valueType, inferredAsInt := qb.determineValueType(explicitType, value)
 
 	if inferredAsInt {
@@ -702,6 +715,67 @@ func (qb *QueryBuilder) buildValueCondition(propertyAlias string, explicitType s
 
 	valueColumn := fmt.Sprintf("%s.%s", propertyAlias, valueType)
 	return qb.buildOperatorCondition(valueColumn, operator, value)
+}
+
+// inValueGroup holds the values of an IN list that share an inferred value type.
+type inValueGroup struct {
+	valueType string
+	values    []any
+}
+
+// mixedTypeInGroups groups the values of an IN filter on a custom property whose type
+// is inferred from the values. It returns false unless the list holds more than one
+// type.
+func (qb *QueryBuilder) mixedTypeInGroups(propRef *PropertyReference, operator string, value any) ([]inValueGroup, bool) {
+	if !propRef.IsCustom || propRef.ExplicitType != "" {
+		return nil, false
+	}
+	return qb.groupInValuesByType(operator, value)
+}
+
+// groupInValuesByType groups the values of an IN list by their inferred value type, in
+// the order the types first appear. It returns false unless the list holds more than
+// one type.
+func (qb *QueryBuilder) groupInValuesByType(operator string, value any) ([]inValueGroup, bool) {
+	values, ok := value.([]any)
+	if operator != "IN" || !ok {
+		return nil, false
+	}
+	var groups []inValueGroup
+	index := map[string]int{}
+	for _, v := range values {
+		valueType := qb.inferValueTypeFromInterface(v)
+		i, found := index[valueType]
+		if !found {
+			i = len(groups)
+			index[valueType] = i
+			groups = append(groups, inValueGroup{valueType: valueType})
+		}
+		groups[i].values = append(groups[i].values, v)
+	}
+	return groups, len(groups) > 1
+}
+
+// buildMixedTypeInCondition matches each group of an IN list against the column its
+// type is inferred to, so "p IN (100, 'foo')" behaves like "p = 100 OR p = 'foo'".
+// Integers are checked against both int_value and double_value, as with "=".
+func (qb *QueryBuilder) buildMixedTypeInCondition(columnPrefix string, groups []inValueGroup) conditionResult {
+	conditions := make([]string, 0, len(groups))
+	var args []any
+	for _, group := range groups {
+		var condition conditionResult
+		if group.valueType == IntValueType {
+			condition = qb.buildDualColumnCondition(
+				fmt.Sprintf("%s.int_value", columnPrefix),
+				fmt.Sprintf("%s.double_value", columnPrefix),
+				"IN", group.values)
+		} else {
+			condition = qb.buildOperatorCondition(fmt.Sprintf("%s.%s", columnPrefix, group.valueType), "IN", group.values)
+		}
+		conditions = append(conditions, condition.condition)
+		args = append(args, condition.args...)
+	}
+	return conditionResult{condition: "(" + strings.Join(conditions, " OR ") + ")", args: args}
 }
 
 func (qb *QueryBuilder) buildOperatorCondition(column string, operator string, value any) conditionResult {
