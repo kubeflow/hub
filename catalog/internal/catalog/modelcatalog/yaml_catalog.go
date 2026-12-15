@@ -127,7 +127,13 @@ func (ym *yamlModel) convertModelProperties() ([]models.Properties, []models.Pro
 		properties = append(properties, models.NewStringProperty("license", humanReadableLicense, false))
 	}
 	if ym.LicenseLink != nil {
-		properties = append(properties, models.NewStringProperty("license_link", *ym.LicenseLink, false))
+		// Published to clients as a link target; the HF provider applies the same
+		// restriction to the license link it reads from a model card.
+		if err := basecatalog.ValidateLinkURI(*ym.LicenseLink); err != nil {
+			glog.Warningf("model %q: dropping license_link: %v", ym.Name, err)
+		} else {
+			properties = append(properties, models.NewStringProperty("license_link", *ym.LicenseLink, false))
+		}
 	}
 	if ym.LibraryName != nil {
 		properties = append(properties, models.NewStringProperty("library_name", *ym.LibraryName, false))
