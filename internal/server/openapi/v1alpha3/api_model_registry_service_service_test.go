@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/kubeflow/hub/internal/platform/db/filter"
 )
 
 func TestBuildCombinedFilterQuery(t *testing.T) {
@@ -68,14 +70,14 @@ func TestBuildCombinedFilterQuery(t *testing.T) {
 			filterQuery: "",
 			nameParam:   "my-artifact's-name",
 			externalID:  "",
-			expected:    "name = 'my-artifact''s-name'",
+			expected:    `name = 'my-artifact\'s-name'`,
 		},
 		{
 			name:        "single quotes escaped in externalID",
 			filterQuery: "",
 			nameParam:   "",
 			externalID:  "ext-'123'",
-			expected:    "externalId = 'ext-''123'''",
+			expected:    `externalId = 'ext-\'123\''`,
 		},
 	}
 
@@ -83,6 +85,26 @@ func TestBuildCombinedFilterQuery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			result := buildCombinedFilterQuery(tc.filterQuery, tc.nameParam, tc.externalID)
 			assert.Equal(t, tc.expected, result)
+		})
+	}
+}
+
+// A name that reaches the list handlers through ?name= must survive the trip
+// into a filter query and back out of the parser unchanged, otherwise the
+// request fails with a syntax error or silently matches nothing.
+func TestBuildCombinedFilterQueryRoundTrip(t *testing.T) {
+	values := []string{"v1", "it's", `back\`, `a\\b`, `quote'and\backslash`}
+
+	for _, value := range values {
+		t.Run(value, func(t *testing.T) {
+			query := buildCombinedFilterQuery("", value, "")
+			expr, err := filter.Parse(query)
+			assert.NoError(t, err, "query must parse: %s", query)
+			if assert.NotNil(t, expr) {
+				assert.Equal(t, "name", expr.Property)
+				assert.Equal(t, "=", expr.Operator)
+				assert.Equal(t, value, expr.Value)
+			}
 		})
 	}
 }

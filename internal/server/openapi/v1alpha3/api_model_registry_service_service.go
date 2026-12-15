@@ -13,11 +13,11 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/kubeflow/hub/internal/converter"
 	"github.com/kubeflow/hub/internal/converter/generated"
 	"github.com/kubeflow/hub/internal/platform/apiutils"
+	"github.com/kubeflow/hub/internal/platform/db/filter"
 	"github.com/kubeflow/hub/internal/platform/db/scopes"
 	"github.com/kubeflow/hub/pkg/api"
 	model "github.com/kubeflow/hub/pkg/openapi"
@@ -377,13 +377,10 @@ func buildCombinedFilterQuery(filterQuery, name, externalID string) string {
 
 	// Add name or externalID filter (exclusive)
 	if name != "" {
-		// Escape single quotes in the name by doubling them
-		escapedName := strings.ReplaceAll(name, "'", "''")
-		conditions = append(conditions, "name = '"+escapedName+"'")
+		// The filter lexer understands backslash escapes, not doubled quotes.
+		conditions = append(conditions, "name = '"+filter.EscapeStringLiteral(name)+"'")
 	} else if externalID != "" {
-		// Escape single quotes in the externalID by doubling them
-		escapedExternalID := strings.ReplaceAll(externalID, "'", "''")
-		conditions = append(conditions, "externalId = '"+escapedExternalID+"'")
+		conditions = append(conditions, "externalId = '"+filter.EscapeStringLiteral(externalID)+"'")
 	}
 
 	// Combine all conditions with AND
