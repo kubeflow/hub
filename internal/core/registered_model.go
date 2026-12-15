@@ -62,7 +62,10 @@ func (b *ModelRegistryService) GetRegisteredModelById(id string) (*openapi.Regis
 
 	model, err := b.registeredModelRepository.GetByID(convertedId)
 	if err != nil {
-		return nil, fmt.Errorf("no registered model found for id %s: %w", id, api.ErrNotFound)
+		if errors.Is(err, api.ErrNotFound) {
+			return nil, fmt.Errorf("no registered model found for id %s: %w", id, api.ErrNotFound)
+		}
+		return nil, fmt.Errorf("error getting registered model by id %s: %w", id, err)
 	}
 
 	return b.mapper.MapToRegisteredModel(model)
