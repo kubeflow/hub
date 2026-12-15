@@ -142,6 +142,11 @@ const hasLeadingZeroIntegerForm = (value: string): boolean => {
   return unsigned.length > 1 && unsigned.startsWith('0');
 };
 
+// "3.10", "1.50", "01.5" match DECIMAL_INPUT_PATTERN but parseFloat drops the zeros ("3.10" would be saved
+// and shown as 3.1), so only decimals that survive the number round trip are stored as DOUBLE.
+const isLosslessDecimal = (value: string): boolean =>
+  DECIMAL_INPUT_PATTERN.test(value) && String(parseFloat(value)) === value;
+
 // Returns the customProperties object with a single property added, updated or deleted
 // Detects numeric types from value string and saves with appropriate type
 export const mergeUpdatedProperty = (
@@ -159,7 +164,7 @@ export const mergeUpdatedProperty = (
   if (op === 'create' || op === 'update') {
     const { key, value } = args.newPair;
 
-    // Detect type from value string: INTEGER_INPUT_PATTERN → INT, DECIMAL_INPUT_PATTERN → DOUBLE, else STRING
+    // Detect type from value string: INTEGER_INPUT_PATTERN → INT, lossless DECIMAL_INPUT_PATTERN → DOUBLE, else STRING
     if (INTEGER_INPUT_PATTERN.test(value) && !hasLeadingZeroIntegerForm(value)) {
       // Integer value
       customPropertiesCopy[key] = {
@@ -167,7 +172,7 @@ export const mergeUpdatedProperty = (
         int_value: value,
         metadataType: ModelRegistryMetadataType.INT,
       };
-    } else if (DECIMAL_INPUT_PATTERN.test(value)) {
+    } else if (isLosslessDecimal(value)) {
       // Decimal value
       customPropertiesCopy[key] = {
         // eslint-disable-next-line camelcase

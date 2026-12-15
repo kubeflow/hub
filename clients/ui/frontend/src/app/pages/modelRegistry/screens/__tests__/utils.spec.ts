@@ -463,6 +463,20 @@ describe('mergeUpdatedProperty', () => {
         version: { string_value: '007', metadataType: ModelRegistryMetadataType.STRING },
       } satisfies ModelRegistryCustomProperties);
     });
+
+    it.each(['3.10', '1.50', '1.0', '01.5', '-0.0'])(
+      'should create STRING property for decimal %s that would change as a number',
+      (value) => {
+        const result = mergeUpdatedProperty({
+          customProperties: {},
+          op: 'create',
+          newPair: { key: 'python_version', value },
+        });
+        expect(result).toEqual({
+          python_version: { string_value: value, metadataType: ModelRegistryMetadataType.STRING },
+        } satisfies ModelRegistryCustomProperties);
+      },
+    );
   });
 
   describe('type transitions', () => {
