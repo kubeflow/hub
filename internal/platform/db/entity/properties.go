@@ -13,13 +13,16 @@ type Properties struct {
 	ProtoValue       *[]byte
 }
 
-func (p *Properties) SetInt64Value(n int64) {
+// SetInt64Value stores n in the int column and reports whether it fits there.
+// A value outside the int32 range is not stored.
+func (p *Properties) SetInt64Value(n int64) bool {
 	if n >= math.MinInt32 && n <= math.MaxInt32 {
 		n32 := int32(n)
 		p.IntValue = &n32
-	} else {
-		p.IntValue = nil
+		return true
 	}
+	p.IntValue = nil
+	return false
 }
 
 func NewStringProperty(name string, value string, isCustom bool) Properties {
