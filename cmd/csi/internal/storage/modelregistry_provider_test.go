@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	kserve "github.com/kserve/kserve/pkg/agent/storage"
+	"github.com/kubeflow/hub/cmd/csi/internal/modelregistry"
 	"github.com/kubeflow/hub/pkg/openapi"
 	"github.com/stretchr/testify/assert"
 )
@@ -90,6 +91,11 @@ func TestParseModelVersion(t *testing.T) {
 			expectError: true,
 		},
 		{
+			name:        "empty host with model and version",
+			storageUri:  "model-registry:///iris/v1",
+			expectError: true,
+		},
+		{
 			name:        "embedded host without model name",
 			storageUri:  "model-registry://localhost:8080/",
 			expectError: true,
@@ -122,6 +128,53 @@ func TestParseModelVersion(t *testing.T) {
 					assert.Equal(t, *tt.expectedVersion, *version)
 				}
 			}
+		})
+	}
+}
+
+func TestParseModelVersionWithNamespaceClient(t *testing.T) {
+	cfg := openapi.NewConfiguration()
+	cfg.Host = "localhost:8080"
+
+	tests := []struct {
+		name            string
+		storageUri      string
+		expectedVersion *string
+	}{
+		{
+			name:       "model",
+			storageUri: "model-registry://iris?namespace=profile-alpha",
+		},
+		{
+			name:            "model and version",
+			storageUri:      "model-registry://iris/v1?namespace=profile-alpha",
+			expectedVersion: stringPtr("v1"),
+		},
+		{
+			name:            "embedded base url host with model and version",
+			storageUri:      "model-registry://localhost:8080/iris/v1?namespace=profile-alpha",
+			expectedVersion: stringPtr("v1"),
+		},
+		{
+			name:            "embedded service host with model and version",
+			storageUri:      "model-registry://model-registry-service.kubeflow.svc.cluster.local:8080/iris/v1?namespace=profile-alpha",
+			expectedVersion: stringPtr("v1"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// With ?namespace= the client host points at the registry in that namespace.
+			provider := &ModelRegistryProvider{
+				Client:       modelregistry.NewAPIClient(cfg, tt.storageUri, "model-registry-service", "svc.cluster.local"),
+				URIValidator: NewURIValidator(nil),
+			}
+
+			model, version, err := provider.parseModelVersion(tt.storageUri)
+
+			assert.NoError(t, err)
+			assert.Equal(t, "iris", model)
+			assert.Equal(t, tt.expectedVersion, version)
 		})
 	}
 }
