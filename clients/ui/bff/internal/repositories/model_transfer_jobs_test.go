@@ -2,6 +2,8 @@ package repositories
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1385,3 +1387,82 @@ var _ = Describe("resolveAsyncUploadImage", func() {
 		})
 	})
 })
+
+func TestBuildDestinationSecretKeepsRegistryOutOfDockerConfigStructure(t *testing.T) {
+	cases := []struct {
+		name         string
+		registry     string
+		uri          string
+		wantRegistry string
+	}{
+		{
+			name:         "plain registry",
+			registry:     "quay.io",
+			uri:          "quay.io/example/model:latest",
+			wantRegistry: "quay.io",
+		},
+		{
+			name:         "registry with port derived from URI",
+			registry:     "",
+			uri:          "registry.internal:5000/example/model:latest",
+			wantRegistry: "registry.internal:5000",
+		},
+		{
+			name:         "registry containing a quote stays a literal key",
+			registry:     `evil.io":{"auth":"ZXZpbDpldmls"}},"credHelpers":{"quay.io":"evil"},"x":{"y`,
+			uri:          "quay.io/example/model:latest",
+			wantRegistry: `evil.io":{"auth":"ZXZpbDpldmls"}},"credHelpers":{"quay.io":"evil"},"x":{"y`,
+		},
+		{
+			name:         "registry containing a backslash stays a literal key",
+			registry:     `quay.io\"`,
+			uri:          "quay.io/example/model:latest",
+			wantRegistry: `quay.io\"`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			secret, err := buildDestinationSecret("prefix-", models.ModelTransferJob{
+				Namespace: testNamespace,
+				Destination: models.ModelTransferJobDestination{
+					Type:     models.ModelTransferJobDestinationTypeOCI,
+					URI:      tc.uri,
+					Registry: tc.registry,
+					Username: "user",
+					Password: "pass",
+				},
+			}, "job-id")
+			if err != nil {
+				t.Fatalf("buildDestinationSecret() returned error: %v", err)
+			}
+
+			raw := secret.StringData[".dockerconfigjson"]
+
+			var document map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(raw), &document); err != nil {
+				t.Fatalf("docker config is not valid JSON: %v (%s)", err, raw)
+			}
+			if len(document) != 1 {
+				t.Fatalf("docker config has %d top-level keys, want only \"auths\": %s", len(document), raw)
+			}
+
+			var parsed dockerConfigJSON
+			if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+				t.Fatalf("docker config does not decode into auths: %v (%s)", err, raw)
+			}
+			if len(parsed.Auths) != 1 {
+				t.Fatalf("auths has %d entries, want 1: %s", len(parsed.Auths), raw)
+			}
+
+			entry, ok := parsed.Auths[tc.wantRegistry]
+			if !ok {
+				t.Fatalf("auths has no entry for %q: %s", tc.wantRegistry, raw)
+			}
+			wantAuth := base64.StdEncoding.EncodeToString([]byte("user:pass"))
+			if entry.Auth != wantAuth {
+				t.Errorf("auth = %q, want %q", entry.Auth, wantAuth)
+			}
+		})
+	}
+}

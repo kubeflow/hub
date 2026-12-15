@@ -1110,6 +1110,18 @@ func buildSourceSecret(generateNamePrefix string, payload models.ModelTransferJo
 	}
 }
 
+// dockerConfigEntry holds the credential for a single registry in a
+// .dockerconfigjson document.
+type dockerConfigEntry struct {
+	Auth string `json:"auth"`
+}
+
+// dockerConfigJSON is the subset of the Docker config format that the
+// async-upload job needs to authenticate against the destination registry.
+type dockerConfigJSON struct {
+	Auths map[string]dockerConfigEntry `json:"auths"`
+}
+
 func buildDestinationSecret(generateNamePrefix string, payload models.ModelTransferJob, jobID string) (*corev1.Secret, error) {
 	auth := base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf("%s:%s", payload.Destination.Username, payload.Destination.Password)))
 
@@ -1118,8 +1130,17 @@ func buildDestinationSecret(generateNamePrefix string, payload models.ModelTrans
 		registry, _ = extractRegistryFromURI(payload.Destination.URI)
 	}
 
-	dockerConfig := fmt.Sprintf(`{"auths":{"%s":{"auth":"%s"}}}`,
-		registry, auth)
+	// Marshal rather than format the document: the registry is request data, so
+	// formatting it into JSON lets a quote in the value add keys of its own
+	// (credHelpers, credsStore) to the credential file the job mounts.
+	dockerConfig, err := json.Marshal(dockerConfigJSON{
+		Auths: map[string]dockerConfigEntry{
+			registry: {Auth: auth},
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode destination registry credentials: %w", err)
+	}
 
 	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
@@ -1132,7 +1153,7 @@ func buildDestinationSecret(generateNamePrefix string, payload models.ModelTrans
 		},
 		Type: corev1.SecretTypeDockerConfigJson,
 		StringData: map[string]string{
-			".dockerconfigjson": dockerConfig,
+			".dockerconfigjson": string(dockerConfig),
 		},
 	}, nil
 }
