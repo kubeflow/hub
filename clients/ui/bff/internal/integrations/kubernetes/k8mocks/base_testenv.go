@@ -129,7 +129,6 @@ func SetupEnvTest(input TestEnvInput) (*envtest.Environment, kubernetes.Interfac
 }
 
 func setupMock(mockK8sClient kubernetes.Interface, ctx context.Context) error {
-
 	err := createNamespace(mockK8sClient, ctx, "kubeflow")
 	if err != nil {
 		return err
@@ -697,7 +696,6 @@ func createCrossNamespaceRegistryAccessBinding(k8sClient kubernetes.Interface, c
 }
 
 func createGroupNamespaceAccessRBAC(k8sClient kubernetes.Interface, ctx context.Context, groupName, namespace string) error {
-
 	role := &rbacv1.Role{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "group-namespace-access-role",
@@ -744,7 +742,6 @@ func createGroupNamespaceAccessRBAC(k8sClient kubernetes.Interface, ctx context.
 }
 
 func createService(k8sClient kubernetes.Interface, ctx context.Context, name string, namespace string, displayName string, description string, clusterIP string, componentLabel string) error {
-
 	annotations := map[string]string{}
 
 	if displayName != "" {
@@ -834,12 +831,8 @@ func createModelCatalogService(k8sClient kubernetes.Interface, ctx context.Conte
 			},
 		},
 		Spec: corev1.ServiceSpec{
-			// Match the operator's catalog-deployment template, which labels the
-			// catalog pods (and selects them from the Service) with both
-			// component: model-catalog and app.kubernetes.io/name: model-catalog.
 			Selector: map[string]string{
-				"component":              "model-catalog",
-				"app.kubernetes.io/name": "model-catalog",
+				"component": "model-catalog-server",
 			},
 			Type:      corev1.ServiceTypeClusterIP,
 			ClusterIP: clusterIP,

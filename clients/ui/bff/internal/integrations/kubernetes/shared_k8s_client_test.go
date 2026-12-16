@@ -188,3 +188,26 @@ func TestGetEventsForPods_FiltersByPodNamesAndHandlesEmptyInputs(t *testing.T) {
 		t.Fatalf("expected no events for empty podNames, got %d", len(eventList.Items))
 	}
 }
+
+func TestBuildServiceDetails_ServiceDNSName(t *testing.T) {
+	service := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "model-catalog",
+			Namespace: "rhoai-model-registries",
+		},
+		Spec: corev1.ServiceSpec{
+			ClusterIP: "10.0.0.15",
+			Ports:     []corev1.ServicePort{{Name: "http-api", Port: 8080}},
+		},
+	}
+
+	details, err := buildServiceDetails(service, slog.Default())
+	if err != nil {
+		t.Fatalf("buildServiceDetails returned error: %v", err)
+	}
+
+	const want = "model-catalog.rhoai-model-registries.svc"
+	if got := details.ServiceDNSName; got != want {
+		t.Errorf("ServiceDNSName = %q, want %q", got, want)
+	}
+}

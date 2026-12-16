@@ -54,6 +54,7 @@ func (m *TokenKubernetesClientMock) GetServiceDetailsByName(sessionCtx context.C
 		return k8s.ServiceDetails{}, fmt.Errorf("failed to get service details: %w", err)
 	}
 	originalService.ClusterIP = "127.0.0.1"
+	originalService.ServiceDNSName = "127.0.0.1"
 	originalService.HTTPPort = 8080
 	originalService.IsHTTPS = false
 	return originalService, nil

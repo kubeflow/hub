@@ -47,18 +47,19 @@ var _ = Describe("ModelCatalogRepository", func() {
 			To(Equal("https://model-catalog.test.svc.cluster.local:8443/api/agent_catalog/v1alpha1"))
 	})
 
-	It("falls back to the portable service DNS suffix", func() {
+	It("uses the host supplied by the kubernetes client", func() {
 		client := &modelCatalogKubernetesClient{
 			serviceDetails: k8s.ServiceDetails{
-				Name:     "model-catalog",
-				HTTPPort: 8443,
-				IsHTTPS:  true,
+				Name:           "model-catalog-test",
+				ServiceDNSName: "127.0.0.1",
+				HTTPPort:       8443,
+				IsHTTPS:        true,
 			},
 		}
 
 		modelCatalog, err := NewCatalogRepository().GetModelCatalog(ctx, client, "rhoai-model-registries")
 
 		Expect(err).NotTo(HaveOccurred())
-		Expect(modelCatalog.ServerAddress).To(Equal("https://model-catalog.rhoai-model-registries.svc:8443/api/model_catalog/v1alpha1"))
+		Expect(modelCatalog.ServerAddress).To(Equal("https://127.0.0.1:8443/api/model_catalog/v1alpha1"))
 	})
 })
