@@ -59,6 +59,24 @@ func serverWithLogo(logo string) *openapi.MCPServer {
 	return s
 }
 
+func TestRegisterRoutesServesLogo(t *testing.T) {
+	p := &Plugin{loader: &mcpcatalog.MCPLoader{}}
+	router := chi.NewRouter()
+	require.NoError(t, p.RegisterRoutes(router))
+
+	for _, version := range []string{"v1alpha1", "v1"} {
+		t.Run(version, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/mcp_catalog/"+version+"/mcp_servers/not-an-id/logo", nil)
+			response := httptest.NewRecorder()
+
+			router.ServeHTTP(response, req)
+
+			assert.Equal(t, http.StatusBadRequest, response.Code)
+			assert.Equal(t, "invalid server ID\n", response.Body.String())
+		})
+	}
+}
+
 func TestLogoHandler_ServerNotFound(t *testing.T) {
 	provider := &mockProvider{servers: map[string]*openapi.MCPServer{}}
 	r := newTestRouter(provider)
