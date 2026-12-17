@@ -213,11 +213,13 @@ func (app *App) CreateModelVersionForRegisteredModelHandler(w http.ResponseWrite
 
 	if err := validation.ValidateModelVersion(data); err != nil {
 		app.badRequestResponse(w, r, fmt.Errorf("validation error:: %v", err.Error()))
+		return
 	}
 
 	jsonData, err := json.Marshal(data)
 	if err != nil {
 		app.serverErrorResponse(w, r, fmt.Errorf("error marshaling model to JSON: %w", err))
+		return
 	}
 
 	createdVersion, err := app.repositories.ModelRegistryClient.CreateModelVersionForRegisteredModel(client, ps.ByName(RegisteredModelId), jsonData)

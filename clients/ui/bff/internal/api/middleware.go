@@ -172,6 +172,7 @@ func (app *App) AttachModelRegistryRESTClient(next func(http.ResponseWriter, *ht
 		namespace, ok := r.Context().Value(constants.NamespaceHeaderParameterKey).(string)
 		if !ok || namespace == "" {
 			app.badRequestResponse(w, r, fmt.Errorf("missing namespace in the context"))
+			return
 		}
 
 		client, err := app.kubernetesClientFactory.GetClient(r.Context())
