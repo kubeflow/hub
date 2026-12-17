@@ -45,6 +45,34 @@ async def test_iterates_past_empty_pages_async(pages: list[list[str]]):
     assert [item.name async for item in pager] == [name for page in pages for name in page]
 
 
+def get_repeated_page(options: ListOptions, fetches: list[str | None]) -> list[RegisteredModel]:
+    """Serve an empty page whose token never changes."""
+    fetches.append(options.next_page_token)
+    assert len(fetches) < 10, "pager is looping"
+    options.next_page_token = "same"  # noqa: S105
+    return []
+
+
+def test_stops_when_an_empty_page_repeats_its_token():
+    fetches: list[str | None] = []
+    pager = Pager[RegisteredModel](lambda options: get_repeated_page(options, fetches))
+
+    assert list(pager) == []
+    assert fetches == [None, "same"]
+
+
+async def test_stops_when_an_empty_page_repeats_its_token_async():
+    fetches: list[str | None] = []
+
+    async def page_fn(options: ListOptions) -> list[RegisteredModel]:
+        return get_repeated_page(options, fetches)
+
+    pager = Pager[RegisteredModel](page_fn)
+
+    assert [item async for item in pager] == []
+    assert fetches == [None, "same"]
+
+
 async def test_model_artifacts_after_a_page_of_other_artifacts():
     """get_model_artifacts drops other artifact types, which can leave a page empty."""
     doc = DocArtifact(artifactType="doc-artifact", id="1", name="readme", uri="uri")

@@ -127,7 +127,10 @@ class Pager(Generic[T], Iterator[T], AsyncIterator[T]):
             self._current_page = self._next_page()
             # a page can be empty but not the last one, e.g. when page_fn filters its items
             while not self._current_page and self.options.next_page_token:
+                token = self.options.next_page_token
                 self._current_page = self._next_page()
+                if self.options.next_page_token == token:  # the server is repeating itself
+                    break
             self._i = 0
         if self._current_page is None:  # for example when the MR server is empty
             raise StopIteration
@@ -150,7 +153,10 @@ class Pager(Generic[T], Iterator[T], AsyncIterator[T]):
             self._current_page = await self._anext_page()
             # a page can be empty but not the last one, e.g. when page_fn filters its items
             while not self._current_page and self.options.next_page_token:
+                token = self.options.next_page_token
                 self._current_page = await self._anext_page()
+                if self.options.next_page_token == token:  # the server is repeating itself
+                    break
             self._i = 0
         if self._current_page is None:  # for example when the MR server is empty
             raise StopAsyncIteration
