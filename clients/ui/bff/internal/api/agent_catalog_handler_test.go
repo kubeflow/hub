@@ -189,5 +189,25 @@ var _ = Describe("TestAgentCatalogHandler", func() {
 			By("should return bad request")
 			Expect(rs.StatusCode).To(Equal(http.StatusBadRequest))
 		})
+
+		It("should return 403 when user lacks service access in namespace for all agent catalog endpoints", func() {
+			unauthorizedIdentity := kubernetes.RequestIdentity{
+				UserID: "bella@dora.com",
+			}
+
+			endpoints := []string{
+				"/api/v1/agent_catalog/agents?namespace=kubeflow",
+				"/api/v1/agent_catalog/agents_filter_options?namespace=kubeflow",
+				"/api/v1/agent_catalog/agents/1?namespace=kubeflow",
+				"/api/v1/agent_catalog/agents/1/artifacts?namespace=kubeflow",
+			}
+
+			for _, endpoint := range endpoints {
+				By("requesting " + endpoint + " as unauthorized user")
+				_, rs, err := setupApiTest[ErrorEnvelope](http.MethodGet, endpoint, nil, kubernetesMockedStaticClientFactory, unauthorizedIdentity, "kubeflow")
+				Expect(err).NotTo(HaveOccurred())
+				Expect(rs.StatusCode).To(Equal(http.StatusForbidden))
+			}
+		})
 	})
 })
