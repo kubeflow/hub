@@ -15,15 +15,13 @@ const (
 	AgentCatalogAPIPath     = "/api/agent_catalog/v1alpha1"
 )
 
-type ModelCatalogRepository struct {
-}
+type ModelCatalogRepository struct{}
 
 func NewCatalogRepository() *ModelCatalogRepository {
 	return &ModelCatalogRepository{}
 }
 
-func (m *ModelCatalogRepository) GetModelCatalogWithMode(sessionCtx context.Context, client k8s.KubernetesClientInterface, namespace string, isFederatedMode bool) (models.ModelCatalogModel, error) {
-
+func (m *ModelCatalogRepository) GetModelCatalog(sessionCtx context.Context, client k8s.KubernetesClientInterface, namespace string) (models.ModelCatalogModel, error) {
 	s, err := client.GetServiceDetailsByName(sessionCtx, namespace, ModelCatalogServiceName, k8s.ComponentLabelValueCatalog)
 	if err != nil {
 		return models.ModelCatalogModel{}, fmt.Errorf("error fetching model catalog: %w", err)
@@ -33,20 +31,16 @@ func (m *ModelCatalogRepository) GetModelCatalogWithMode(sessionCtx context.Cont
 		Name:          s.Name,
 		Description:   s.Description,
 		DisplayName:   s.DisplayName,
-		ServerAddress: m.ResolveServerAddress(s.ClusterIP, s.HTTPPort, s.IsHTTPS, s.ExternalAddressRest, isFederatedMode, ModelCatalogAPIPath),
+		ServerAddress: m.ResolveServerAddress(s.ServiceDNSName, s.HTTPPort, s.IsHTTPS, ModelCatalogAPIPath),
 		IsHTTPS:       s.IsHTTPS,
 	}
 	return modelCatalog, nil
 }
 
-func (m *ModelCatalogRepository) ResolveServerAddress(clusterIP string, httpPort int32, isHTTPS bool, externalAddressRest string, isFederatedMode bool, apiPath string) string {
+func (m *ModelCatalogRepository) ResolveServerAddress(host string, port int32, isHTTPS bool, apiPath string) string {
 	protocol := "http"
 	if isHTTPS {
 		protocol = "https"
 	}
-	if isFederatedMode && externalAddressRest != "" {
-		return fmt.Sprintf("%s://%s%s", protocol, externalAddressRest, apiPath)
-	}
-
-	return fmt.Sprintf("%s://%s:%d%s", protocol, clusterIP, httpPort, apiPath)
+	return fmt.Sprintf("%s://%s:%d%s", protocol, host, port, apiPath)
 }

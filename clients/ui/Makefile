@@ -61,6 +61,8 @@ dev-bff-kubeflow:
 ########### Dev Federated ###########
 FEDERATED_FRONTEND_PORT ?= 9100
 FEDERATED_BFF_PORT ?= 4000
+# Match the catalog port-forward in docs/dev_kind_environment.md.
+DEV_MODE_CATALOG_PORT ?= 8082
 
 .PHONY: dev-start-federated
 dev-start-federated:
@@ -73,7 +75,7 @@ dev-frontend-federated:
 
 .PHONY: dev-bff-federated
 dev-bff-federated:
-	cd bff && make run PORT=$(FEDERATED_BFF_PORT) MOCK_K8S_CLIENT=false MOCK_MR_CLIENT=false MOCK_MR_CATALOG_CLIENT=false DEV_MODE=true DEPLOYMENT_MODE=federated DEV_MODE_MODEL_REGISTRY_PORT=8085 DEV_MODE_CATALOG_PORT=8086 AUTH_METHOD=user_token AUTH_TOKEN_HEADER=x-forwarded-access-token AUTH_TOKEN_PREFIX="" INSECURE_SKIP_VERIFY=true
+	cd bff && make run PORT=$(FEDERATED_BFF_PORT) MOCK_K8S_CLIENT=false MOCK_MR_CLIENT=false MOCK_MR_CATALOG_CLIENT=false DEV_MODE=true DEPLOYMENT_MODE=federated DEV_MODE_MODEL_REGISTRY_PORT=8085 DEV_MODE_CATALOG_PORT=$(DEV_MODE_CATALOG_PORT) AUTH_METHOD=user_token AUTH_TOKEN_HEADER=x-forwarded-access-token AUTH_TOKEN_PREFIX="" INSECURE_SKIP_VERIFY=true
 
 ############ Build ############
 
