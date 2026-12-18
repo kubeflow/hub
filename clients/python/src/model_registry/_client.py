@@ -41,26 +41,6 @@ from .utils import (
 TModel = TypeVar("TModel", bound=BaseResourceModel)
 T = TypeVar("T")
 
-logging.basicConfig(
-    format="%(asctime)s.%(msecs)03d - %(name)s:%(levelname)s: %(message)s",
-    datefmt="%H:%M:%S",
-    level=logging.WARNING,  # the default loglevel
-    handlers=[
-        # logging.FileHandler(
-        #     LOGS
-        #     / "log-{}-{}.log".format(
-        #         datetime.now(tz=datetime.now().astimezone().tzinfo).strftime(
-        #             "%Y-%m-%d-%H-%M-%S"
-        #         ),
-        #         os.getpid(),
-        #     ),
-        #     encoding="utf-8",
-        #     delay=False,
-        # ),
-        logging.StreamHandler(),
-    ],
-)
-
 logger = logging.getLogger("model-registry")
 
 DEFAULT_USER_TOKEN_ENVVAR = "KF_PIPELINES_SA_TOKEN_PATH"  # noqa: S105
