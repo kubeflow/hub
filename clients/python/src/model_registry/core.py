@@ -54,6 +54,7 @@ class ModelRegistryAPIClient:
             user_token: The PEM-encoded user token as a string.
             custom_ca: The path to a PEM-
         """
+        server_address = server_address.rstrip("/")
         parsed_url = urlparse(server_address)
         host = server_address if parsed_url.port else f"{server_address}:{port}"
 
@@ -79,6 +80,7 @@ class ModelRegistryAPIClient:
             port: Server port.
             user_token: The PEM-encoded user token as a string.
         """
+        server_address = server_address.rstrip("/")
         parsed_url = urlparse(server_address)
         host = server_address if parsed_url.port else f"{server_address}:{port}"
 
