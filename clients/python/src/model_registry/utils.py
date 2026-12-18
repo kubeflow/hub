@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from subprocess import CalledProcessError, CompletedProcess
 from typing import TYPE_CHECKING, Generic, Literal, Protocol, TextIO, TypeVar, cast
+from urllib.parse import quote, urlencode
 
 from typing_extensions import overload
 
@@ -105,11 +106,12 @@ def s3_uri_from(
         msg = "Missing environment variable: `bucket` is required"
         raise MissingMetadata(msg)
 
-    # https://alexwlchan.net/2020/s3-keys-are-not-file-paths/ nor do they resolve to valid URls
-    # FIXME: is this safe?
-    if not region:
-        return f"s3://{bucket}/{path}?endpoint={endpoint}"
-    return f"s3://{bucket}/{path}?endpoint={endpoint}&defaultRegion={region}"
+    # Encode the raw S3 key without normalizing its path segments.
+    path = quote(path)
+    params = {"endpoint": endpoint}
+    if region:
+        params["defaultRegion"] = region
+    return f"s3://{bucket}/{path}?{urlencode(params, safe=':/')}"
 
 
 class PullFn(Protocol[TPull]):

@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 from subprocess import CalledProcessError
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 
@@ -31,6 +32,29 @@ def test_s3_uri_builder():
         s3_uri
         == "s3://test-bucket/test-path?endpoint=test-endpoint&defaultRegion=test-region"
     )
+
+
+@pytest.mark.parametrize("key", ["models/v#1.onnx", "models/v?1.onnx", "models/v%231.onnx", "models/my model.onnx"])
+def test_s3_uri_preserves_object_key(key):
+    uri = s3_uri_from(key, "test-bucket", endpoint="test-endpoint", region="test-region")
+    parts = urlsplit(uri)
+
+    assert " " not in parts.path
+    assert unquote(parts.path) == f"/{key}"
+    assert parse_qs(parts.query) == {"endpoint": ["test-endpoint"], "defaultRegion": ["test-region"]}
+    assert not parts.fragment
+
+
+@pytest.mark.parametrize("region", [None, "us-east-1"])
+def test_s3_uri_preserves_endpoint_query(monkeypatch, region):
+    endpoint = "https://s3.example.com/?x=1&y=a+b"
+    monkeypatch.delenv("AWS_DEFAULT_REGION", raising=False)
+    uri = s3_uri_from("models/test", "test-bucket", endpoint=endpoint, region=region)
+
+    expected = {"endpoint": [endpoint]}
+    if region:
+        expected["defaultRegion"] = [region]
+    assert parse_qs(urlsplit(uri).query) == expected
 
 
 def test_s3_uri_builder_without_env():
