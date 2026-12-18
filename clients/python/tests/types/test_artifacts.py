@@ -1,7 +1,8 @@
 import pytest
 
-from model_registry.types.artifacts import Metric, Parameter
+from model_registry.types.artifacts import Metric, ModelArtifact, Parameter
 from mr_openapi import Metric as MetricBaseModel
+from mr_openapi import ModelArtifact as ModelArtifactBaseModel
 from mr_openapi import Parameter as ParameterBaseModel
 from mr_openapi import ParameterType
 
@@ -51,3 +52,12 @@ def test_metric_without_step_from_server():
     from_server = MetricBaseModel.from_dict({"name": "loss", "value": 0.25})
     assert from_server is not None
     assert Metric.from_basemodel(from_server).step == 0
+
+
+def test_model_artifact_without_uri_from_server():
+    """The server may return a model artifact without a uri, since uri is optional."""
+    from_server = ModelArtifactBaseModel.from_dict(
+        {"name": "model", "artifactType": "model-artifact", "state": "LIVE"}
+    )
+    assert from_server is not None
+    assert ModelArtifact.from_basemodel(from_server).uri is None
