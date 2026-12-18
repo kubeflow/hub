@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from subprocess import CalledProcessError, CompletedProcess
 from typing import TYPE_CHECKING, Generic, Literal, Protocol, TextIO, TypeVar, cast
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from typing_extensions import overload
 
@@ -108,9 +108,10 @@ def s3_uri_from(
 
     # Encode the raw S3 key without normalizing its path segments.
     path = quote(path)
-    if not region:
-        return f"s3://{bucket}/{path}?endpoint={endpoint}"
-    return f"s3://{bucket}/{path}?endpoint={endpoint}&defaultRegion={region}"
+    params = {"endpoint": endpoint}
+    if region:
+        params["defaultRegion"] = region
+    return f"s3://{bucket}/{path}?{urlencode(params, safe=':/')}"
 
 
 class PullFn(Protocol[TPull]):
