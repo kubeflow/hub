@@ -59,7 +59,9 @@ def test_s3_uri_builder_with_only_default_bucket_env():
         s3_uri_from(
             "test-path",
         )
-    assert "missing environment variable" in str(e.value).lower()
+    assert "endpoint" in str(e.value).lower()
+    assert "AWS_S3_ENDPOINT" in str(e.value)
+    assert "`bucket` is required" not in str(e.value)
 
 
 def test_s3_uri_builder_with_other_default_variables():

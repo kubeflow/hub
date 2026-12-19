@@ -102,7 +102,7 @@ def s3_uri_from(
     endpoint = endpoint or os.getenv("AWS_S3_ENDPOINT")
     region = region or os.getenv("AWS_DEFAULT_REGION")
     if not endpoint:
-        msg = "Missing environment variable: `bucket` is required"
+        msg = "Missing S3 endpoint: pass `endpoint` or set AWS_S3_ENDPOINT"
         raise MissingMetadata(msg)
 
     # https://alexwlchan.net/2020/s3-keys-are-not-file-paths/ nor do they resolve to valid URls
