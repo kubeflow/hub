@@ -107,3 +107,88 @@ func IsDuplicateKeyError(err error) bool {
 
 	return false
 }
+
+// DuplicateKeyConstraint returns the name of the unique constraint or index that a
+// duplicate-key error violated, and whether it could be determined.
+//
+// PostgreSQL reports the index name in PgError.ConstraintName. MySQL only reports it
+// inside the message ("Duplicate entry 'x' for key 'table.index'"), so the key is
+// extracted from there.
+func DuplicateKeyConstraint(err error) (string, bool) {
+	if err == nil {
+		return "", false
+	}
+
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		if pgErr.Code != "23505" {
+			return "", false
+		}
+		if pgErr.ConstraintName != "" {
+			return pgErr.ConstraintName, true
+		}
+		return "", false
+	}
+
+	var mysqlErr *mysql.MySQLError
+	if errors.As(err, &mysqlErr) {
+		if mysqlErr.Number != 1062 {
+			return "", false
+		}
+		const marker = "for key '"
+		if idx := strings.Index(mysqlErr.Message, marker); idx >= 0 {
+			rest := mysqlErr.Message[idx+len(marker):]
+			if end := strings.Index(rest, "'"); end >= 0 {
+				return rest[:end], true
+			}
+		}
+		return "", false
+	}
+
+	return "", false
+}
+
+// ConflictError formats a duplicate-key error as a conflict that names the field which actually
+// collided.
+//
+// A duplicate-key error does not say which value was duplicated: the same error comes back from
+// the unique index on name and the one on external_id. Reporting a name collision when
+// external_id collided sends the caller looking at a field they never sent, so the constraint
+// name reported by the database picks the message. No pointer is dereferenced, so a payload
+// without a name reports a conflict instead of panicking.
+func ConflictError(entityType string, err error, name, externalID *string) error {
+	switch DuplicateKeyField(err) {
+	case "externalId":
+		if externalID != nil {
+			return fmt.Errorf("%s with externalId %s already exists: %w", entityType, *externalID, platformerrors.ErrConflict)
+		}
+	case "name":
+		if name != nil {
+			return fmt.Errorf("%s with name %s already exists: %w", entityType, *name, platformerrors.ErrConflict)
+		}
+	}
+	if externalID != nil {
+		return fmt.Errorf("%s with externalId %s already exists: %w", entityType, *externalID, platformerrors.ErrConflict)
+	}
+	if name != nil {
+		return fmt.Errorf("%s with name %s already exists: %w", entityType, *name, platformerrors.ErrConflict)
+	}
+	return fmt.Errorf("%s already exists: %w", entityType, platformerrors.ErrConflict)
+}
+
+// DuplicateKeyField maps a duplicate-key error to the field that collided: "externalId", "name",
+// or "" when the database did not report a constraint.
+func DuplicateKeyField(err error) string {
+	constraint, ok := DuplicateKeyConstraint(err)
+	if !ok {
+		return ""
+	}
+	lower := strings.ToLower(constraint)
+	switch {
+	case strings.Contains(lower, "external_id"):
+		return "externalId"
+	case strings.Contains(lower, "name"):
+		return "name"
+	}
+	return ""
+}

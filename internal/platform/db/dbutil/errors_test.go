@@ -2,9 +2,12 @@ package dbutil
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/go-sql-driver/mysql"
+	"github.com/jackc/pgx/v5/pgconn"
 	platformerrors "github.com/kubeflow/hub/internal/platform/errors"
 )
 
@@ -313,6 +316,61 @@ func TestEnhanceFilterQueryError(t *testing.T) {
 				if !strings.Contains(resultMsg, expected) {
 					t.Errorf("expected error message to contain %q, got: %q", expected, resultMsg)
 				}
+			}
+		})
+	}
+}
+
+func TestDuplicateKeyConstraint(t *testing.T) {
+	tests := []struct {
+		name      string
+		err       error
+		want      string
+		wantKnown bool
+	}{
+		{
+			name:      "postgres reports the index that fired",
+			err:       fmt.Errorf("error saving model artifact: %w", &pgconn.PgError{Code: "23505", ConstraintName: "idx_artifact_external_id"}),
+			want:      "idx_artifact_external_id",
+			wantKnown: true,
+		},
+		{
+			name:      "mysql reports the key inside the message",
+			err:       fmt.Errorf("error saving model artifact: %w", &mysql.MySQLError{Number: 1062, Message: "Duplicate entry 'ext-a' for key 'artifact.external_id'"}),
+			want:      "artifact.external_id",
+			wantKnown: true,
+		},
+		{
+			name:      "postgres error without a constraint name is unknown",
+			err:       &pgconn.PgError{Code: "23505"},
+			want:      "",
+			wantKnown: false,
+		},
+		{
+			name:      "a different postgres error is not a duplicate key",
+			err:       &pgconn.PgError{Code: "23503", ConstraintName: "fk_artifact_context"},
+			want:      "",
+			wantKnown: false,
+		},
+		{
+			name:      "an unrelated error is not a duplicate key",
+			err:       errors.New("connection reset"),
+			want:      "",
+			wantKnown: false,
+		},
+		{
+			name:      "nil error",
+			err:       nil,
+			want:      "",
+			wantKnown: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, known := DuplicateKeyConstraint(tt.err)
+			if got != tt.want || known != tt.wantKnown {
+				t.Fatalf("DuplicateKeyConstraint() = (%q, %v), want (%q, %v)", got, known, tt.want, tt.wantKnown)
 			}
 		})
 	}

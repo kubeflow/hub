@@ -51,7 +51,7 @@ func (b *ModelRegistryService) UpsertModelVersion(modelVersion *openapi.ModelVer
 	savedModel, err := b.modelVersionRepository.Save(model)
 	if err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			return nil, fmt.Errorf("model version with name %s already exists: %w", modelVersion.Name, api.ErrConflict)
+			return nil, duplicateKeyError("model version", err, &modelVersion.Name, modelVersion.ExternalId)
 		}
 
 		return nil, err

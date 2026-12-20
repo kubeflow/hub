@@ -2,9 +2,11 @@ package core
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/kubeflow/hub/internal/db/models"
 	"github.com/kubeflow/hub/internal/mapper"
+	"github.com/kubeflow/hub/internal/platform/db/dbutil"
 	"github.com/kubeflow/hub/pkg/api"
 )
 
@@ -66,13 +68,8 @@ func NewModelRegistryService(
 	}
 }
 
-// duplicateKeyError formats a conflict error without dereferencing optional nil name pointers.
-func duplicateKeyError(entityType string, name, externalID *string) error {
-	if name != nil {
-		return fmt.Errorf("%s with name %s already exists: %w", entityType, *name, api.ErrConflict)
-	}
-	if externalID != nil {
-		return fmt.Errorf("%s with externalId %s already exists: %w", entityType, *externalID, api.ErrConflict)
-	}
-	return fmt.Errorf("%s already exists: %w", entityType, api.ErrConflict)
+// duplicateKeyError reports a conflict that names the field which actually collided. The message
+// logic lives in dbutil so it can be tested without a database.
+func duplicateKeyError(entityType string, err error, name, externalID *string) error {
+	return dbutil.ConflictError(entityType, err, name, externalID)
 }

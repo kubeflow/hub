@@ -102,7 +102,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 		modelArtifact, err = b.modelArtifactRepository.Save(modelArtifact, parentResourceIDPtr)
 		if err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
-				return nil, fmt.Errorf("model artifact with name %s already exists: %w", *ma.Name, api.ErrConflict)
+				return nil, duplicateKeyError("model artifact", err, ma.Name, ma.ExternalId)
 			}
 			return nil, err
 		}
@@ -147,7 +147,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 		docArtifact, err = b.docArtifactRepository.Save(docArtifact, parentResourceIDPtr)
 		if err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
-				return nil, fmt.Errorf("doc artifact with name %s already exists: %w", *da.Name, api.ErrConflict)
+				return nil, duplicateKeyError("doc artifact", err, da.Name, da.ExternalId)
 			}
 			return nil, err
 		}
@@ -193,7 +193,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 		dataSetEntity, err = b.dataSetRepository.Save(dataSetEntity, parentResourceIDPtr)
 		if err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
-				return nil, fmt.Errorf("dataset artifact with name %s already exists: %w", *ds.Name, api.ErrConflict)
+				return nil, duplicateKeyError("dataset artifact", err, ds.Name, ds.ExternalId)
 			}
 			return nil, err
 		}
