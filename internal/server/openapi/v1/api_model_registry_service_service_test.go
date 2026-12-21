@@ -111,3 +111,43 @@ func TestBuildListOptionOrderBy(t *testing.T) {
 		assert.True(t, errors.Is(err, api.ErrBadRequest), "orderBy %q should be rejected with ErrBadRequest, got %v", bad, err)
 	}
 }
+
+func TestBuildListOptionPageSize(t *testing.T) {
+	s := &ModelRegistryServiceAPIService{}
+
+	opts, err := s.buildListOption("", "", "", "", "")
+	assert.NoError(t, err)
+	assert.Nil(t, opts.PageSize, "an absent pageSize stays unset")
+
+	opts, err = s.buildListOption("", "100", "", "", "")
+	assert.NoError(t, err)
+	if assert.NotNil(t, opts.PageSize) {
+		assert.Equal(t, int32(100), *opts.PageSize)
+	}
+
+	for _, bad := range []string{"0", "-1", "-100", "abc", "1.5", "1000000000"} {
+		_, err := s.buildListOption("", bad, "", "", "")
+		assert.True(t, errors.Is(err, api.ErrBadRequest), "pageSize %q should be rejected with ErrBadRequest, got %v", bad, err)
+	}
+}
+
+func TestBuildListOptionSortOrder(t *testing.T) {
+	s := &ModelRegistryServiceAPIService{}
+
+	for _, dir := range model.AllowedSortOrderEnumValues {
+		opts, err := s.buildListOption("", "", "", dir, "")
+		assert.NoError(t, err, "sortOrder %q should be accepted", dir)
+		if assert.NotNil(t, opts.SortOrder) {
+			assert.Equal(t, string(dir), *opts.SortOrder)
+		}
+	}
+
+	opts, err := s.buildListOption("", "", "", "", "")
+	assert.NoError(t, err)
+	assert.Nil(t, opts.SortOrder)
+
+	for _, bad := range []model.SortOrder{"desc", "asc", "BOGUS", "DESC; DROP TABLE x"} {
+		_, err := s.buildListOption("", "", "", bad, "")
+		assert.True(t, errors.Is(err, api.ErrBadRequest), "sortOrder %q should be rejected with ErrBadRequest, got %v", bad, err)
+	}
+}

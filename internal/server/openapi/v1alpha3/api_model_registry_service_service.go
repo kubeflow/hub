@@ -848,14 +848,25 @@ func (s *ModelRegistryServiceAPIService) buildListOption(filterQuery string, pag
 		if err != nil {
 			return api.ListOptions{}, fmt.Errorf("%v: %w", err, api.ErrBadRequest)
 		}
+		// The spec constrains pageSize to ^[1-9][0-9]{0,8}$. A non-positive value would
+		// drop the LIMIT in the pagination scope and return the whole table.
+		if conv < 1 || conv > 999999999 {
+			return api.ListOptions{}, fmt.Errorf("invalid pageSize %q: must be an integer between 1 and 999999999: %w", pageSize, api.ErrBadRequest)
+		}
 		pageSizeInt32 = &conv
 	}
 	var orderByString *string
 	if orderBy != "" {
+		if !orderBy.IsValid() {
+			return api.ListOptions{}, fmt.Errorf("invalid orderBy %q: must be one of %v: %w", orderBy, model.AllowedOrderByFieldEnumValues, api.ErrBadRequest)
+		}
 		orderByString = (*string)(&orderBy)
 	}
 	var sortOrderString *string
 	if sortOrder != "" {
+		if !sortOrder.IsValid() {
+			return api.ListOptions{}, fmt.Errorf("invalid sortOrder %q: must be one of %v: %w", sortOrder, model.AllowedSortOrderEnumValues, api.ErrBadRequest)
+		}
 		sortOrderString = (*string)(&sortOrder)
 	}
 	var nextPageTokenParam *string
