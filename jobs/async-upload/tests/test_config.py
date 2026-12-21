@@ -182,6 +182,41 @@ def test_s3_file_to_oci_env_config(
     assert config.destination.base_image == destination_oci_env_vars["oci_base_image"]
 
 
+def test_s3_credentials_files_with_trailing_newline(
+    tmp_path, destination_oci_env_vars, update_artifact_intent_env_vars
+):
+    """A Secret encoded with `echo value | base64` mounts every value with a trailing newline"""
+    credentials = {
+        "AWS_ACCESS_KEY_ID": "file_key",
+        "AWS_SECRET_ACCESS_KEY": "file_secret",
+        "AWS_DEFAULT_REGION": "eu-west-1",
+        "AWS_ENDPOINT_URL": "http://minio.example.com:9000",
+        "AWS_BUCKET": "file-bucket",
+    }
+    for name, value in credentials.items():
+        (tmp_path / name).write_text(f"{value}\n")
+
+    config = get_config(
+        [
+            "--source-type",
+            "s3",
+            "--source-s3-credentials-path",
+            str(tmp_path),
+            "--source-aws-key",
+            "my-key",
+            "--registry-server-address",
+            "https://registry.example.com",
+        ]
+    )
+
+    assert isinstance(config.source, S3StorageConfig)
+    assert config.source.access_key_id == credentials["AWS_ACCESS_KEY_ID"]
+    assert config.source.secret_access_key == credentials["AWS_SECRET_ACCESS_KEY"]
+    assert config.source.region == credentials["AWS_DEFAULT_REGION"]
+    assert config.source.endpoint == credentials["AWS_ENDPOINT_URL"]
+    assert config.source.bucket == credentials["AWS_BUCKET"]
+
+
 def test_env_based_s3_to_oci_config(
     update_artifact_intent_env_vars, source_s3_env_vars, destination_oci_env_vars
 ):
