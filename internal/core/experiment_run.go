@@ -81,7 +81,7 @@ func (b *ModelRegistryService) UpsertExperimentRun(experimentRun *openapi.Experi
 	experimentRunEntity, err = b.experimentRunRepository.Save(experimentRunEntity, &experimentIDPtr)
 	if err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			return nil, duplicateKeyError("experiment run", experimentRun.Name, experimentRun.ExternalId)
+			return nil, duplicateKeyError("experiment run", err, experimentRun.Name, experimentRun.ExternalId)
 		}
 
 		return nil, err

@@ -63,7 +63,7 @@ func (b *ModelRegistryService) UpsertServeModel(serveModel *openapi.ServeModel, 
 	savedSrvModel, err := b.serveModelRepository.Save(srvModel, inferenceServiceID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			return nil, duplicateKeyError("serve model", serveModel.Name, serveModel.ExternalId)
+			return nil, duplicateKeyError("serve model", err, serveModel.Name, serveModel.ExternalId)
 		}
 
 		return nil, err
