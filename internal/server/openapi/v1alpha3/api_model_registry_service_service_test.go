@@ -1,9 +1,13 @@
 package v1alpha3
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/kubeflow/hub/pkg/api"
+	model "github.com/kubeflow/hub/pkg/openapi"
 )
 
 func TestBuildCombinedFilterQuery(t *testing.T) {
@@ -84,5 +88,39 @@ func TestBuildCombinedFilterQuery(t *testing.T) {
 			result := buildCombinedFilterQuery(tc.filterQuery, tc.nameParam, tc.externalID)
 			assert.Equal(t, tc.expected, result)
 		})
+	}
+}
+
+func TestBuildListOptionParameters(t *testing.T) {
+	s := &ModelRegistryServiceAPIService{}
+
+	opts, err := s.buildListOption("", "", "", "", "")
+	assert.NoError(t, err)
+	assert.Nil(t, opts.PageSize)
+	assert.Nil(t, opts.OrderBy)
+	assert.Nil(t, opts.SortOrder)
+
+	opts, err = s.buildListOption("", "100", model.ORDERBYFIELD_ID, model.SORTORDER_DESC, "")
+	assert.NoError(t, err)
+	if assert.NotNil(t, opts.PageSize) {
+		assert.Equal(t, int32(100), *opts.PageSize)
+	}
+	if assert.NotNil(t, opts.SortOrder) {
+		assert.Equal(t, string(model.SORTORDER_DESC), *opts.SortOrder)
+	}
+
+	for _, bad := range []string{"0", "-1", "abc", "1000000000"} {
+		_, err := s.buildListOption("", bad, "", "", "")
+		assert.True(t, errors.Is(err, api.ErrBadRequest), "pageSize %q should be rejected with ErrBadRequest, got %v", bad, err)
+	}
+
+	for _, bad := range []model.SortOrder{"desc", "BOGUS"} {
+		_, err := s.buildListOption("", "", "", bad, "")
+		assert.True(t, errors.Is(err, api.ErrBadRequest), "sortOrder %q should be rejected with ErrBadRequest, got %v", bad, err)
+	}
+
+	for _, bad := range []model.OrderByField{"BOGUS", "id; DROP TABLE x"} {
+		_, err := s.buildListOption("", "", bad, "", "")
+		assert.True(t, errors.Is(err, api.ErrBadRequest), "orderBy %q should be rejected with ErrBadRequest, got %v", bad, err)
 	}
 }
