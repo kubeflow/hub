@@ -71,12 +71,14 @@ func PaginateWithOptions(value any, pagination *entity.Pagination, db *gorm.DB, 
 			}
 
 			orderByColumn := sanitizedOrderBy
+			idColumn := "id"
 			if tablePrefix != "" {
 				quotedPrefix := dbutil.QuoteTableName(db, tablePrefix)
 				orderByColumn = quotedPrefix + "." + sanitizedOrderBy
+				idColumn = quotedPrefix + ".id"
 			}
 
-			db = db.Order(fmt.Sprintf("%s %s", orderByColumn, sanitizedSortOrder))
+			db = db.Order(buildOrderByClause(orderByColumn, idColumn, sanitizedSortOrder))
 		}
 
 		if nextPageToken != "" {
@@ -90,6 +92,17 @@ func PaginateWithOptions(value any, pagination *entity.Pagination, db *gorm.DB, 
 
 		return db
 	}
+}
+
+// buildOrderByClause orders by the requested column and then by id in the same direction.
+// The id tiebreaker is what makes the ordering match buildWhereClause, which resumes a page
+// from the last value plus the last id: without it, rows that share a sort value come back in
+// whatever order the engine chooses, and paging over them repeats and skips rows.
+func buildOrderByClause(orderByColumn, idColumn, sortOrder string) string {
+	if orderByColumn == idColumn {
+		return fmt.Sprintf("%s %s", orderByColumn, sortOrder)
+	}
+	return fmt.Sprintf("%s %s, %s %s", orderByColumn, sortOrder, idColumn, sortOrder)
 }
 
 func buildWhereClause(db *gorm.DB, cursor *Cursor, orderBy string, sortOrder string, tablePrefix string) *gorm.DB {
