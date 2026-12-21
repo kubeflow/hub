@@ -169,43 +169,43 @@ def _load_s3_credentials(path: str | Path, store: S3Config) -> None:
     # Load the credentials from the files
     aws_access_key_file = p / "AWS_ACCESS_KEY_ID"
     if aws_access_key_file.exists():
-        store.access_key_id = aws_access_key_file.read_text()
+        store.access_key_id = aws_access_key_file.read_text().strip()
     else:
         logger.warning("AWS_ACCESS_KEY_ID not found in %s", p)
 
     aws_secret_key_file = p / "AWS_SECRET_ACCESS_KEY"
     if aws_secret_key_file.exists():
-        store.secret_access_key = aws_secret_key_file.read_text()
+        store.secret_access_key = aws_secret_key_file.read_text().strip()
     else:
         logger.warning("AWS_SECRET_ACCESS_KEY not found in %s", p)
 
     aws_region_file = p / "AWS_REGION"
     if aws_region_file.exists():
-        store.region = aws_region_file.read_text()
+        store.region = aws_region_file.read_text().strip()
     else:
         aws_region_file = p / "AWS_DEFAULT_REGION"
         if aws_region_file.exists():
-            store.region = aws_region_file.read_text()
+            store.region = aws_region_file.read_text().strip()
         else:
             logger.warning("AWS_REGION, or AWS_DEFAULT_REGION not found in %s", p)
 
     aws_endpoint_file = p / "AWS_ENDPOINT_URL"
     if aws_endpoint_file.exists():
-        store.endpoint = aws_endpoint_file.read_text()
+        store.endpoint = aws_endpoint_file.read_text().strip()
     else:
         aws_endpoint_file = p / "AWS_S3_ENDPOINT"
         if aws_endpoint_file.exists():
-            store.endpoint = aws_endpoint_file.read_text()
+            store.endpoint = aws_endpoint_file.read_text().strip()
         else:
             logger.warning("AWS_ENDPOINT_URL, or AWS_S3_ENDPOINT not found in %s", p)
 
     aws_bucket_file = p / "AWS_BUCKET"
     if aws_bucket_file.exists():
-        store.bucket = aws_bucket_file.read_text()
+        store.bucket = aws_bucket_file.read_text().strip()
     else:
         aws_bucket_file = p / "AWS_S3_BUCKET"
         if aws_bucket_file.exists():
-            store.bucket = aws_bucket_file.read_text()
+            store.bucket = aws_bucket_file.read_text().strip()
         else:
             logger.warning("AWS_BUCKET, or AWS_S3_BUCKET not found in %s", p)
 
