@@ -6,6 +6,9 @@ import (
 	"strconv"
 	"testing"
 
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+
 	"github.com/kubeflow/hub/internal/platform/db/entity"
 	"github.com/stretchr/testify/assert"
 )
@@ -303,4 +306,76 @@ func TestCreateNextPageTokenFloatRoundTrip(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, v, parsed, "value %v came back as %q", v, cursor.Value)
 	}
+}
+
+func TestBuildOrderByClause(t *testing.T) {
+	tests := []struct {
+		name          string
+		orderByColumn string
+		idColumn      string
+		sortOrder     string
+		expected      string
+	}{
+		{
+			name:          "id ordering does not repeat the column",
+			orderByColumn: "id",
+			idColumn:      "id",
+			sortOrder:     "DESC",
+			expected:      "id DESC",
+		},
+		{
+			name:          "value ordering adds the id tiebreaker",
+			orderByColumn: "create_time_since_epoch",
+			idColumn:      "id",
+			sortOrder:     "DESC",
+			expected:      "create_time_since_epoch DESC, id DESC",
+		},
+		{
+			name:          "ascending keeps both directions aligned",
+			orderByColumn: "last_update_time_since_epoch",
+			idColumn:      "id",
+			sortOrder:     "ASC",
+			expected:      "last_update_time_since_epoch ASC, id ASC",
+		},
+		{
+			name:          "prefixed table qualifies both columns",
+			orderByColumn: "`Artifact`.create_time_since_epoch",
+			idColumn:      "`Artifact`.id",
+			sortOrder:     "DESC",
+			expected:      "`Artifact`.create_time_since_epoch DESC, `Artifact`.id DESC",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, buildOrderByClause(tc.orderByColumn, tc.idColumn, tc.sortOrder))
+		})
+	}
+}
+
+func TestPaginateOrderByIncludesIDTiebreaker(t *testing.T) {
+	// DryRun builds the statement without a database, so this asserts the SQL the scope emits.
+	dialector := postgres.New(postgres.Config{DSN: "host=127.0.0.1 user=x dbname=x sslmode=disable"})
+	db, err := gorm.Open(dialector, &gorm.Config{DryRun: true, DisableAutomaticPing: true})
+	assert.NoError(t, err)
+
+	orderBy := "CREATE_TIME"
+	sortOrder := "DESC"
+	pageSize := int32(2)
+	token := CreateNextPageToken(2, "1000")
+	pagination := &entity.Pagination{
+		PageSize:      &pageSize,
+		OrderBy:       &orderBy,
+		SortOrder:     &sortOrder,
+		NextPageToken: &token,
+	}
+
+	stmt := db.Table("artifact").
+		Scopes(PaginateWithTablePrefix(nil, pagination, db, "")).
+		Find(&[]map[string]any{})
+
+	sql := stmt.Statement.SQL.String()
+	assert.Contains(t, sql, "ORDER BY create_time_since_epoch DESC, id DESC",
+		"the order must match the cursor predicate, which resumes on the value and the id")
+	assert.Contains(t, sql, "create_time_since_epoch < $1 OR (create_time_since_epoch = $2 AND id < $3)")
 }
