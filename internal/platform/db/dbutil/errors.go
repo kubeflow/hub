@@ -160,20 +160,30 @@ func ConflictError(entityType string, err error, name, externalID *string) error
 	switch DuplicateKeyField(err) {
 	case "externalId":
 		if externalID != nil {
-			return fmt.Errorf("%s with externalId %s already exists: %w", entityType, *externalID, platformerrors.ErrConflict)
+			return fmt.Errorf("%s with %s already exists: %w", entityType, describeValue("externalId", *externalID), platformerrors.ErrConflict)
 		}
 	case "name":
 		if name != nil {
-			return fmt.Errorf("%s with name %s already exists: %w", entityType, *name, platformerrors.ErrConflict)
+			return fmt.Errorf("%s with %s already exists: %w", entityType, describeValue("name", *name), platformerrors.ErrConflict)
 		}
 	}
 	if externalID != nil {
-		return fmt.Errorf("%s with externalId %s already exists: %w", entityType, *externalID, platformerrors.ErrConflict)
+		return fmt.Errorf("%s with %s already exists: %w", entityType, describeValue("externalId", *externalID), platformerrors.ErrConflict)
 	}
 	if name != nil {
-		return fmt.Errorf("%s with name %s already exists: %w", entityType, *name, platformerrors.ErrConflict)
+		return fmt.Errorf("%s with %s already exists: %w", entityType, describeValue("name", *name), platformerrors.ErrConflict)
 	}
 	return fmt.Errorf("%s already exists: %w", entityType, platformerrors.ErrConflict)
+}
+
+// describeValue renders the colliding value so the message reads correctly when the value is empty,
+// which is the case a caller hits when clearing an external id: "an empty externalId" rather than
+// "externalId  already exists".
+func describeValue(field, value string) string {
+	if value == "" {
+		return "an empty " + field
+	}
+	return field + " " + value
 }
 
 // DuplicateKeyField maps a duplicate-key error to the field that collided: "externalId", "name",

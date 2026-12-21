@@ -68,6 +68,21 @@ func TestConflictErrorNamesTheColumnThatCollided(t *testing.T) {
 	}
 }
 
+func TestConflictErrorReadsCorrectlyForAnEmptyValue(t *testing.T) {
+	empty := ""
+	name := "artifact-a"
+
+	got := ConflictError("model artifact", duplicateKeyWithConstraint("idx_artifact_external_id"), &name, &empty)
+	if !strings.Contains(got.Error(), "model artifact with an empty externalId already exists") {
+		t.Fatalf("ConflictError() = %q, want it to describe an empty external id", got.Error())
+	}
+
+	got = ConflictError("model artifact", duplicateKeyWithConstraint("idx_artifact_name"), &empty, nil)
+	if !strings.Contains(got.Error(), "model artifact with an empty name already exists") {
+		t.Fatalf("ConflictError() = %q, want it to describe an empty name", got.Error())
+	}
+}
+
 func TestConflictErrorOnASharedExternalIdConstraint(t *testing.T) {
 	// Registered models and model versions share one MLMD context table, so one constraint covers both.
 	externalID := "ext-a"
