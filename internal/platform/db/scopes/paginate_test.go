@@ -8,6 +8,9 @@ import (
 
 	"github.com/kubeflow/hub/internal/platform/db/entity"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
 )
 
 // TestInputValidation ensures input validation works correctly
@@ -303,4 +306,99 @@ func TestCreateNextPageTokenFloatRoundTrip(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, v, parsed, "value %v came back as %q", v, cursor.Value)
 	}
+}
+
+func TestPaginateWithOptionsCustomAllowedColumnsCursor(t *testing.T) {
+	db, err := gorm.Open(postgres.New(postgres.Config{
+		DSN: "host=localhost user=test dbname=test sslmode=disable",
+	}), &gorm.Config{DryRun: true, DisableAutomaticPing: true})
+	require.NoError(t, err)
+
+	customColumns := map[string]string{
+		"ID":   "id",
+		"NAME": "name",
+	}
+	token := CreateNextPageToken(5, "model-a")
+
+	t.Run("uses customAllowedColumns for both ORDER BY and cursor WHERE (ASC)", func(t *testing.T) {
+		pageSize := int32(10)
+		orderBy := "NAME"
+		sortOrder := "ASC"
+		pag := &entity.Pagination{
+			PageSize:      &pageSize,
+			OrderBy:       &orderBy,
+			SortOrder:     &sortOrder,
+			NextPageToken: &token,
+		}
+
+		stmt := db.Table("Context").
+			Scopes(PaginateWithOptions(&[]struct{}{}, pag, db, "Context", customColumns)).
+			Find(&[]struct{ ID int32 }{}).Statement
+
+		sql := stmt.SQL.String()
+		assert.Contains(t, sql, `ORDER BY "Context".name ASC`)
+		assert.Contains(t, sql, `("Context".name > $1 OR ("Context".name = $2 AND "Context".id > $3))`)
+		assert.Equal(t, []any{"model-a", "model-a", int32(5), 11}, stmt.Vars)
+	})
+
+	t.Run("uses customAllowedColumns for both ORDER BY and cursor WHERE (DESC)", func(t *testing.T) {
+		pageSize := int32(10)
+		orderBy := "NAME"
+		sortOrder := "DESC"
+		pag := &entity.Pagination{
+			PageSize:      &pageSize,
+			OrderBy:       &orderBy,
+			SortOrder:     &sortOrder,
+			NextPageToken: &token,
+		}
+
+		stmt := db.Table("Context").
+			Scopes(PaginateWithOptions(&[]struct{}{}, pag, db, "Context", customColumns)).
+			Find(&[]struct{ ID int32 }{}).Statement
+
+		sql := stmt.SQL.String()
+		assert.Contains(t, sql, `ORDER BY "Context".name DESC`)
+		assert.Contains(t, sql, `("Context".name < $1 OR ("Context".name = $2 AND "Context".id < $3))`)
+		assert.Equal(t, []any{"model-a", "model-a", int32(5), 11}, stmt.Vars)
+	})
+
+	t.Run("unknown orderBy falls back to id in both ORDER BY and cursor WHERE", func(t *testing.T) {
+		pageSize := int32(10)
+		orderBy := "UNKNOWN"
+		sortOrder := "ASC"
+		pag := &entity.Pagination{
+			PageSize:      &pageSize,
+			OrderBy:       &orderBy,
+			SortOrder:     &sortOrder,
+			NextPageToken: &token,
+		}
+
+		stmt := db.Table("Context").
+			Scopes(PaginateWithOptions(&[]struct{}{}, pag, db, "Context", customColumns)).
+			Find(&[]struct{ ID int32 }{}).Statement
+
+		sql := stmt.SQL.String()
+		assert.Contains(t, sql, `ORDER BY "Context".id ASC`)
+		assert.Contains(t, sql, `("Context".id > $1 OR ("Context".id = $2 AND "Context".id > $3))`)
+	})
+
+	t.Run("nil customAllowedColumns uses AllowedOrderByColumns", func(t *testing.T) {
+		pageSize := int32(10)
+		orderBy := "CREATE_TIME"
+		sortOrder := "ASC"
+		pag := &entity.Pagination{
+			PageSize:      &pageSize,
+			OrderBy:       &orderBy,
+			SortOrder:     &sortOrder,
+			NextPageToken: &token,
+		}
+
+		stmt := db.Table("Context").
+			Scopes(PaginateWithOptions(&[]struct{}{}, pag, db, "Context", nil)).
+			Find(&[]struct{ ID int32 }{}).Statement
+
+		sql := stmt.SQL.String()
+		assert.Contains(t, sql, `ORDER BY "Context".create_time_since_epoch ASC`)
+		assert.Contains(t, sql, `("Context".create_time_since_epoch > $1 OR ("Context".create_time_since_epoch = $2 AND "Context".id > $3))`)
+	})
 }

@@ -84,7 +84,7 @@ func PaginateWithOptions(value any, pagination *entity.Pagination, db *gorm.DB, 
 			if err != nil {
 				_ = db.AddError(fmt.Errorf("invalid nextPageToken: %w", err))
 			} else {
-				db = buildWhereClause(db, decodedCursor, orderBy, sortOrder, tablePrefix)
+				db = buildWhereClause(db, decodedCursor, orderBy, sortOrder, tablePrefix, columnsMap)
 			}
 		}
 
@@ -92,7 +92,11 @@ func PaginateWithOptions(value any, pagination *entity.Pagination, db *gorm.DB, 
 	}
 }
 
-func buildWhereClause(db *gorm.DB, cursor *Cursor, orderBy string, sortOrder string, tablePrefix string) *gorm.DB {
+func buildWhereClause(db *gorm.DB, cursor *Cursor, orderBy string, sortOrder string, tablePrefix string, columnsMap map[string]string) *gorm.DB {
+	if columnsMap == nil {
+		columnsMap = AllowedOrderByColumns
+	}
+
 	if !IsValidTablePrefix(tablePrefix) {
 		tablePrefix = ""
 	}
@@ -106,7 +110,7 @@ func buildWhereClause(db *gorm.DB, cursor *Cursor, orderBy string, sortOrder str
 		idColumn = tablePrefix + ".id"
 	}
 
-	orderByColumn, ok := AllowedOrderByColumns[orderBy]
+	orderByColumn, ok := columnsMap[orderBy]
 	if !ok {
 		orderByColumn = entity.DefaultOrderBy
 	}
