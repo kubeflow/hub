@@ -259,7 +259,7 @@ func TestGeneralReadinessHandler_WithModelRegistry_JSONFormat(t *testing.T) {
 	mrCheck := healthStatus.Checks[HealthCheckModelRegistry]
 	assert.Equal(t, platformproxy.StatusPass, mrCheck.Status)
 	assert.Equal(t, "model registry service is healthy", mrCheck.Message)
-	assert.Equal(t, float64(5), mrCheck.Details[detailTotalResourcesChecked])
+	assert.Equal(t, float64(7), mrCheck.Details[detailTotalResourcesChecked])
 	assert.Equal(t, true, mrCheck.Details[detailRegisteredModelsAccessible])
 	assert.Equal(t, true, mrCheck.Details[detailArtifactsAccessible])
 }

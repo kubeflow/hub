@@ -127,7 +127,7 @@ func (m *ModelRegistryHealthChecker) Check() platformproxy.HealthCheck {
 
 	check.Status = platformproxy.StatusPass
 	check.Message = "model registry service is healthy"
-	check.Details[detailTotalResourcesChecked] = 5
+	check.Details[detailTotalResourcesChecked] = 7
 
 	return check
 }
