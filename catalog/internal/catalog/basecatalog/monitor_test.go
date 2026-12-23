@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 var enableMonitorTests = flag.Bool("monitor-tests", false, "Enable flaky monitor tests (disabled by default)")
@@ -141,6 +143,50 @@ func TestMonitorSymlinks(t *testing.T) {
 
 	a.AssertCount(t, 1)
 	b.AssertCount(t, 0)
+}
+
+func TestMonitorImmediateAndConcurrentClose(t *testing.T) {
+	for range 25 {
+		mon, err := newMonitor()
+		require.NoError(t, err)
+
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			mon.Close()
+		}()
+
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("mon.Close() deadlocked on immediate close")
+		}
+	}
+
+	mon, err := newMonitor()
+	require.NoError(t, err)
+
+	watchedPath := filepath.Join(t.TempDir(), "watched.yaml")
+	ch, err := mon.Path(t.Context(), watchedPath)
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			mon.Close()
+		})
+	}
+	wg.Wait()
+
+	select {
+	case _, ok := <-ch:
+		assert.False(t, ok, "watched channel should be closed after Close()")
+	case <-time.After(2 * time.Second):
+		t.Fatal("watched channel did not close after Close()")
+	}
+
+	_, err = mon.Path(t.Context(), watchedPath)
+	require.Error(t, err)
 }
 
 type monitorWatcher struct {

@@ -35,8 +35,9 @@ import (
 // The approach taken here is to watch the directory containing the file for
 // any change and then hash the contents of the file to avoid false-positives.
 type monitor struct {
-	watcher *fsnotify.Watcher
-	closed  <-chan struct{}
+	watcher   *fsnotify.Watcher
+	closed    chan struct{}
+	closeOnce sync.Once
 
 	recordsMu sync.RWMutex
 	records   map[string]map[string]*monitorRecord
@@ -76,6 +77,7 @@ func newMonitor() (*monitor, error) {
 
 	m := &monitor{
 		watcher: watcher,
+		closed:  make(chan struct{}),
 		records: map[string]map[string]*monitorRecord{},
 		Pause:   time.Second,
 	}
@@ -88,36 +90,30 @@ func newMonitor() (*monitor, error) {
 //
 // All channels returned by Path() will be closed.
 func (m *monitor) Close() {
-	select {
-	case <-m.closed:
-		// Already closed, nothing to do.
-		return
-	default:
-		// Fallthrough
-	}
+	m.closeOnce.Do(func() {
+		m.watcher.Close()
+		<-m.closed
 
-	m.watcher.Close()
-	<-m.closed
+		m.recordsMu.Lock()
+		defer m.recordsMu.Unlock()
 
-	m.recordsMu.Lock()
-	defer m.recordsMu.Unlock()
-
-	uniqCh := make(map[chan<- struct{}]struct{})
-	for dir := range m.records {
-		for file := range m.records[dir] {
-			record, ok := m.records[dir][file]
-			if !ok {
-				continue
-			}
-			for _, ch := range record.channels {
-				uniqCh[ch] = struct{}{}
+		uniqCh := make(map[chan<- struct{}]struct{})
+		for dir := range m.records {
+			for file := range m.records[dir] {
+				record, ok := m.records[dir][file]
+				if !ok {
+					continue
+				}
+				for _, ch := range record.channels {
+					uniqCh[ch] = struct{}{}
+				}
 			}
 		}
-	}
-	for ch := range uniqCh {
-		close(ch)
-	}
-	m.records = nil
+		for ch := range uniqCh {
+			close(ch)
+		}
+		m.records = nil
+	})
 }
 
 // Path returns a channel that receives an event when the contents of a file
@@ -133,6 +129,10 @@ func (m *monitor) Path(ctx context.Context, p string) (<-chan struct{}, error) {
 
 	m.recordsMu.Lock()
 	defer m.recordsMu.Unlock()
+
+	if m.records == nil {
+		return nil, fmt.Errorf("monitor is closed")
+	}
 
 	dir, base := filepath.Split(absPath)
 	dir = filepath.Clean(dir)
@@ -180,9 +180,7 @@ func (m *monitor) Path(ctx context.Context, p string) (<-chan struct{}, error) {
 }
 
 func (m *monitor) monitor() {
-	closed := make(chan struct{})
-	m.closed = closed
-	defer close(closed)
+	defer close(m.closed)
 
 	for {
 		select {
