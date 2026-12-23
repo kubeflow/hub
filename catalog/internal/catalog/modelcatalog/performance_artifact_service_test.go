@@ -888,3 +888,79 @@ func TestPerformanceArtifactService_PaginateCursor(t *testing.T) {
 		assert.NotEmpty(t, list.NextPageToken)
 	})
 }
+
+func TestPerformanceArtifactService_GenerateRecommendedEdgeCases(t *testing.T) {
+	service := NewPerformanceArtifactService(nil, nil)
+
+	makePerfArtifact := func(id int32, name, hwType string, hwCount, replicas int32, latency *float64) sharedmodels.CatalogMetricsArtifact {
+		props := []dbmodels.Properties{
+			dbmodels.NewStringProperty("hardware_type", hwType, true),
+			dbmodels.NewIntProperty("hardware_count", hwCount, true),
+			dbmodels.NewIntProperty("replicas", replicas, true),
+		}
+		if latency != nil {
+			props = append(props, dbmodels.NewDoubleProperty("ttft_p90", *latency, true))
+		}
+		art := &dbmodels.BaseEntity[models.CatalogMetricsArtifactAttributes]{
+			ID:               &id,
+			Attributes:       &models.CatalogMetricsArtifactAttributes{Name: &name},
+			CustomProperties: &props,
+		}
+		return art
+	}
+
+	t.Run("does not panic when cost equals math.MaxInt32", func(t *testing.T) {
+		lat := 50.0
+		artifacts := []sharedmodels.CatalogMetricsArtifact{
+			makePerfArtifact(1, "max-cost", "gpu-a100", 1, math.MaxInt32, &lat),
+		}
+
+		var result []sharedmodels.CatalogMetricsArtifact
+		require.NotPanics(t, func() {
+			result = service.generateRecommended(artifacts, "ttft_p90", "hardware_count", "hardware_type")
+		})
+		require.Len(t, result, 1)
+		assert.Equal(t, int32(1), *result[0].GetID())
+	})
+
+	t.Run("does not overflow int32 when multiplying hardware_count and replicas", func(t *testing.T) {
+		fastCheapLat := 50.0
+		slowOverflowLat := 200.0
+		artifacts := []sharedmodels.CatalogMetricsArtifact{
+			makePerfArtifact(1, "fast-cheap", "gpu-a100", 1, 1, &fastCheapLat),
+			// 4 * 1_000_000_000 overflows int32 to -294967296, but true int64 cost is 4_000_000_000 > 1.
+			makePerfArtifact(2, "slow-overflow", "gpu-a100", 4, 1_000_000_000, &slowOverflowLat),
+		}
+
+		result := service.generateRecommended(artifacts, "ttft_p90", "hardware_count", "hardware_type")
+		require.Len(t, result, 1)
+		assert.Equal(t, int32(1), *result[0].GetID())
+	})
+
+	t.Run("handles missing or zero baseline latency without division by zero", func(t *testing.T) {
+		validLat := 50.0
+		artifacts := []sharedmodels.CatalogMetricsArtifact{
+			// Sorted last (missing latency treated as MaxFloat64), cheapest (cost=1), becomes filtered[0] with latency=0.
+			makePerfArtifact(1, "missing-latency-cheapest", "gpu-a100", 1, 1, nil),
+			// Valid positive latency should still be kept when baseline lacks a positive latency.
+			makePerfArtifact(2, "valid-latency-faster", "gpu-a100", 2, 1, &validLat),
+		}
+
+		result := service.generateRecommended(artifacts, "ttft_p90", "hardware_count", "hardware_type")
+		require.Len(t, result, 2)
+		assert.Equal(t, int32(1), *result[0].GetID())
+		assert.Equal(t, int32(2), *result[1].GetID())
+	})
+
+	t.Run("both missing latency keeps baseline without NaN failure", func(t *testing.T) {
+		zeroLat := 0.0
+		artifacts := []sharedmodels.CatalogMetricsArtifact{
+			makePerfArtifact(1, "zero-lat-exp", "gpu-a100", 2, 1, &zeroLat),
+			makePerfArtifact(2, "missing-lat-cheap", "gpu-a100", 1, 1, nil),
+		}
+
+		result := service.generateRecommended(artifacts, "ttft_p90", "hardware_count", "hardware_type")
+		require.Len(t, result, 1)
+		assert.Equal(t, int32(2), *result[0].GetID())
+	})
+}

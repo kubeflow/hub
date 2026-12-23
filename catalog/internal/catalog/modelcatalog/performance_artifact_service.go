@@ -196,20 +196,24 @@ func (s *PerformanceArtifactService) generateRecommended(artifacts []sharedmodel
 		// First pass, remove options that are slower and more expensive than
 		// options seen before.
 		s.sortArtifacts(subArtifacts, latencyProperty, hardwareCountProperty)
-		cheapest := int32(math.MaxInt32)
+		var cheapest int64
 		filtered := []sharedmodels.CatalogMetricsArtifact{}
 		for i, artifact := range subArtifacts {
 			hwCount := s.extractCustomPropertiesIntValue(artifact.GetCustomProperties(), hardwareCountProperty, 1)
 			replicas := s.extractCustomPropertiesIntValue(artifact.GetCustomProperties(), "replicas", 1)
-			cost := hwCount * replicas
+			cost := int64(hwCount) * int64(replicas)
 
 			// The list is sorted by latency, so every entry is at least as
 			// slow as the previous entry and we therefore discard any
 			// entry that isn't cheaper.
-			if cost < cheapest {
+			if len(filtered) == 0 || cost < cheapest {
 				filtered = append(filtered, subArtifacts[i])
 				cheapest = cost
 			}
+		}
+
+		if len(filtered) == 0 {
+			continue
 		}
 
 		// The first pass gives us a list sorted by cost descending, reverse for cost ascending.
@@ -230,13 +234,23 @@ func (s *PerformanceArtifactService) generateRecommended(artifacts []sharedmodel
 		lastKeptLatency := s.extractCustomPropertiesDoubleValue(filtered[0].GetCustomProperties(), latencyProperty, 0)
 
 		for _, artifact := range filtered[1:] {
-			if lastKeptLatency <= fastThreshold {
+			if lastKeptLatency > 0 && lastKeptLatency <= fastThreshold {
 				// Increase the threshold once we see a "fast" option.
 				epsilon = fastEpsilon
 			}
 
 			latency := s.extractCustomPropertiesDoubleValue(artifact.GetCustomProperties(), latencyProperty, lastKeptLatency)
-			if (lastKeptLatency-latency)/lastKeptLatency > epsilon {
+			improved := false
+			if latency > 0 {
+				if lastKeptLatency <= 0 {
+					// Previous kept artifact lacked a valid positive latency (sorted slowest);
+					// any valid positive latency is an improvement without dividing by zero.
+					improved = true
+				} else {
+					improved = (lastKeptLatency-latency)/lastKeptLatency > epsilon
+				}
+			}
+			if improved {
 				id := artifact.GetID()
 				if id != nil {
 					keepIDs[*id] = struct{}{}
