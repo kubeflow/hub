@@ -420,3 +420,57 @@ def test_upload_params_repr_hides_credentials():
     assert "s3-secret" not in repr(s3)
     assert asdict(oci)["oci_password"] == "oci-secret"  # noqa: S105
     assert asdict(s3)["secret_access_key"] == "s3-secret"  # noqa: S105
+
+
+def test_upload_to_s3_preserves_endpoint_and_region_in_uri(tmp_path, monkeypatch):
+    monkeypatch.delenv("AWS_S3_BUCKET", raising=False)
+    monkeypatch.delenv("AWS_S3_ENDPOINT", raising=False)
+    monkeypatch.delenv("AWS_DEFAULT_REGION", raising=False)
+
+    (tmp_path / "model.bin").write_text("weights")
+
+    class FakeS3:
+        def __init__(self) -> None:
+            self.keys: list[tuple[str, str]] = []
+
+        def upload_file(self, Filename, Bucket, Key, Config=None) -> None:  # noqa: N803
+            self.keys.append((Bucket, Key))
+
+    s3_params = S3Params(
+        bucket_name="my-bucket",
+        s3_prefix="models/v1/",
+        endpoint_url="https://minio.local:9000",
+        region="us-west-2",
+    )
+
+    fake_s3 = FakeS3()
+    uri_with_client = utils.upload_to_s3(
+        s3_auth=s3_params,
+        path=str(tmp_path),
+        s3_client=fake_s3,
+        transfer_config=object(),
+    )
+    assert uri_with_client == "s3://my-bucket/models/v1?endpoint=https://minio.local:9000&defaultRegion=us-west-2"
+    assert fake_s3.keys == [("my-bucket", "models/v1/model.bin")]
+
+    fake_s3_auto = FakeS3()
+    connect_calls: list[dict[str, object]] = []
+
+    def fake_connect(**kwargs: object) -> tuple[FakeS3, object]:
+        connect_calls.append(kwargs)
+        return fake_s3_auto, object()
+
+    monkeypatch.setattr(utils, "_connect_to_s3", fake_connect)
+    uri_without_region = utils.upload_to_s3(
+        s3_auth=S3Params(
+            bucket_name="my-bucket",
+            s3_prefix="models/v1",
+            endpoint_url="https://minio.local:9000",
+            region=None,
+        ),
+        path=str(tmp_path),
+    )
+    assert uri_without_region == "s3://my-bucket/models/v1?endpoint=https://minio.local:9000"
+    assert connect_calls[0]["endpoint_url"] == "https://minio.local:9000"
+    assert connect_calls[0]["region"] is None
+    assert fake_s3_auto.keys == [("my-bucket", "models/v1/model.bin")]
