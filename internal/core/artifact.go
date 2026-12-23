@@ -102,7 +102,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 		modelArtifact, err = b.modelArtifactRepository.Save(modelArtifact, parentResourceIDPtr)
 		if err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
-				return nil, fmt.Errorf("model artifact with name %s already exists: %w", *ma.Name, api.ErrConflict)
+				return nil, duplicateKeyError("model artifact", ma.Name, ma.ExternalId)
 			}
 			return nil, err
 		}
@@ -147,7 +147,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 		docArtifact, err = b.docArtifactRepository.Save(docArtifact, parentResourceIDPtr)
 		if err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
-				return nil, fmt.Errorf("doc artifact with name %s already exists: %w", *da.Name, api.ErrConflict)
+				return nil, duplicateKeyError("doc artifact", da.Name, da.ExternalId)
 			}
 			return nil, err
 		}
@@ -193,7 +193,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 		dataSetEntity, err = b.dataSetRepository.Save(dataSetEntity, parentResourceIDPtr)
 		if err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
-				return nil, fmt.Errorf("dataset artifact with name %s already exists: %w", *ds.Name, api.ErrConflict)
+				return nil, duplicateKeyError("dataset artifact", ds.Name, ds.ExternalId)
 			}
 			return nil, err
 		}
@@ -269,7 +269,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 		metricEntity, err = b.metricRepository.Save(metricEntity, parentResourceIDPtr)
 		if err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
-				return nil, fmt.Errorf("metric artifact with name %s already exists: %w", *me.Name, api.ErrConflict)
+				return nil, duplicateKeyError("metric artifact", me.Name, me.ExternalId)
 			}
 			return nil, err
 		}
@@ -340,7 +340,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 		parameterEntity, err = b.parameterRepository.Save(parameterEntity, parentResourceIDPtr)
 		if err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
-				return nil, fmt.Errorf("parameter artifact with name %s already exists: %w", *pa.Name, api.ErrConflict)
+				return nil, duplicateKeyError("parameter artifact", pa.Name, pa.ExternalId)
 			}
 			return nil, err
 		}
