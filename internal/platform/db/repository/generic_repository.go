@@ -3,6 +3,7 @@ package repository
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/kubeflow/hub/internal/platform/db/dbutil"
@@ -12,7 +13,12 @@ import (
 	"github.com/kubeflow/hub/internal/platform/db/scopes"
 	platformerrors "github.com/kubeflow/hub/internal/platform/errors"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
+
+// maxPropertiesPerStatement is the number of properties written by one statement. MySQL and PostgreSQL
+// reject statements with more than 65535 parameters, and a property takes 9 of them.
+const maxPropertiesPerStatement = 1000
 
 // Generic constraints for different entity types
 type SchemaEntity interface {
@@ -262,7 +268,7 @@ func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) Save(e TEntity, 
 		entityID := r.getEntityID(schemaEntity)
 		properties := r.config.EntityToProperties(e, entityID)
 
-		if err := r.handleProperties(tx, entityID, properties, hasCustomProperties); err != nil {
+		if err := r.handleProperties(tx, entityID, isNewEntity, properties, hasCustomProperties); err != nil {
 			return err
 		}
 
@@ -383,61 +389,80 @@ func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) handleParentRela
 	return nil
 }
 
-func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) handleProperties(tx *gorm.DB, entityID int32, properties []TProp, hasCustomProperties bool) error {
+// propertyKey identifies a property within its entity.
+type propertyKey struct {
+	name     string
+	isCustom bool
+}
+
+// handleProperties makes the stored properties of an entity match the given ones. It reads the
+// stored properties once, then only writes the ones that are new or changed, in one statement.
+// Custom properties that are not in the given ones are deleted if hasCustomProperties is true.
+func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) handleProperties(tx *gorm.DB, entityID int32, isNewEntity bool, properties []TProp, hasCustomProperties bool) error {
+	var storedProperties []TProp
+	if !isNewEntity {
+		if err := tx.Where(r.config.PropertyFieldName+" = ?", entityID).Find(&storedProperties).Error; err != nil {
+			return fmt.Errorf("error getting existing properties: %w", err)
+		}
+	}
+
+	stored := make(map[propertyKey]TProp, len(storedProperties))
+	for _, prop := range storedProperties {
+		stored[r.getPropertyKey(prop)] = prop
+	}
+
+	// The last value wins if a property is given twice: PostgreSQL rejects a statement that
+	// writes the same row more than once.
+	lastIndex := make(map[propertyKey]int, len(properties))
+	for i, prop := range properties {
+		lastIndex[r.getPropertyKey(prop)] = i
+	}
+
 	if hasCustomProperties {
-		var existingCustomProperties []TProp
-		if err := tx.Where(r.config.PropertyFieldName+" = ? AND is_custom_property = ?", entityID, true).Find(&existingCustomProperties).Error; err != nil {
-			return fmt.Errorf("error getting existing custom properties: %w", err)
+		var removedNames []string
+		for key := range stored {
+			if _, found := lastIndex[key]; !found && key.isCustom {
+				removedNames = append(removedNames, key.name)
+			}
 		}
 
-		for _, existingProp := range existingCustomProperties {
-			found := false
-			for _, prop := range properties {
-				if r.propertiesMatch(prop, existingProp) {
-					found = true
-					break
-				}
-			}
-
-			if !found {
-				if err := tx.Delete(&existingProp).Error; err != nil {
-					return fmt.Errorf("error deleting property: %w", err)
-				}
+		if len(removedNames) > 0 {
+			if err := tx.Where(r.config.PropertyFieldName+" = ? AND is_custom_property = ? AND name IN ?", entityID, true, removedNames).
+				Delete(new(TProp)).Error; err != nil {
+				return fmt.Errorf("error deleting properties: %w", err)
 			}
 		}
 	}
 
-	for _, prop := range properties {
-		var existingProp TProp
-		result := tx.Where(r.config.PropertyFieldName+" = ? AND name = ? AND is_custom_property = ?",
-			entityID, r.getPropertyName(prop), r.getPropertyIsCustom(prop)).First(&existingProp)
-
-		switch result.Error {
-		case nil:
-			// Use explicit WHERE (all 3 PK columns) and select only value columns to avoid GORM
-			// skipping is_custom_property=false in WHERE (zero-value bool).
-			if err := tx.Where(r.config.PropertyFieldName+" = ? AND name = ? AND is_custom_property = ?",
-				r.getPropertyEntityID(prop), r.getPropertyName(prop), r.getPropertyIsCustom(prop)).
-				Select("int_value", "double_value", "string_value", "bool_value", "byte_value", "proto_value").
-				Updates(prop).Error; err != nil {
-				return fmt.Errorf("error updating property %s: %w", r.getPropertyName(prop), err)
-			}
-		case gorm.ErrRecordNotFound:
-			if err := tx.Create(&prop).Error; err != nil {
-				return fmt.Errorf("error creating property %s: %w", r.getPropertyName(prop), err)
-			}
-		default:
-			return fmt.Errorf("error checking existing property %s: %w", r.getPropertyName(prop), result.Error)
+	var changed []TProp
+	for i, prop := range properties {
+		key := r.getPropertyKey(prop)
+		if lastIndex[key] != i {
+			continue
 		}
+		if storedProp, found := stored[key]; !found || !reflect.DeepEqual(prop, storedProp) {
+			changed = append(changed, prop)
+		}
+	}
+
+	if len(changed) == 0 {
+		return nil
+	}
+
+	// The conflict clause also covers names that are equal for the collation of the database but
+	// not for Go, such as "Team" and "team" on MySQL.
+	if err := tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: r.config.PropertyFieldName}, {Name: "name"}, {Name: "is_custom_property"}},
+		DoUpdates: clause.AssignmentColumns([]string{"int_value", "double_value", "string_value", "bool_value", "byte_value", "proto_value"}),
+	}).CreateInBatches(&changed, maxPropertiesPerStatement).Error; err != nil {
+		return fmt.Errorf("error saving properties: %w", err)
 	}
 
 	return nil
 }
 
-func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) propertiesMatch(prop1, prop2 TProp) bool {
-	return r.getPropertyName(prop1) == r.getPropertyName(prop2) &&
-		r.getPropertyIsCustom(prop1) == r.getPropertyIsCustom(prop2) &&
-		r.getPropertyEntityID(prop1) == r.getPropertyEntityID(prop2)
+func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) getPropertyKey(prop TProp) propertyKey {
+	return propertyKey{name: r.getPropertyName(prop), isCustom: r.getPropertyIsCustom(prop)}
 }
 
 func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) getPropertyName(prop TProp) string {
@@ -461,19 +486,6 @@ func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) getPropertyIsCus
 		return p.IsCustomProperty
 	case schema.ExecutionProperty:
 		return p.IsCustomProperty
-	default:
-		panic(fmt.Sprintf("unsupported property type: %T", prop))
-	}
-}
-
-func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) getPropertyEntityID(prop TProp) int32 {
-	switch p := any(prop).(type) {
-	case schema.ArtifactProperty:
-		return p.ArtifactID
-	case schema.ContextProperty:
-		return p.ContextID
-	case schema.ExecutionProperty:
-		return p.ExecutionID
 	default:
 		panic(fmt.Sprintf("unsupported property type: %T", prop))
 	}
