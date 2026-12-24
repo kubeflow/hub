@@ -1,6 +1,10 @@
 package service
 
-import "github.com/kubeflow/hub/internal/platform/db/filter"
+import (
+	"strings"
+
+	"github.com/kubeflow/hub/internal/platform/db/filter"
+)
 
 type catalogArtifactEntityMappings struct{}
 
@@ -23,8 +27,18 @@ func (m *catalogArtifactEntityMappings) GetPropertyDefinitionForRestEntity(_ fil
 	}
 }
 
+// IsChildEntity tells the filters that the stored names start with the ID of the parent.
 func (m *catalogArtifactEntityMappings) IsChildEntity(_ filter.RestEntityType) bool {
-	return false
+	return true
+}
+
+// GetEqualityExpansion does the same for the external IDs.
+func (m *catalogArtifactEntityMappings) GetEqualityExpansion(_ filter.RestEntityType, propertyName string, value any) (likeArg any, useExpansion bool) {
+	externalID, ok := value.(string)
+	if !ok || externalID == "" || propertyName != "externalId" {
+		return nil, false
+	}
+	return "%:" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(externalID), true
 }
 
 var catalogArtifactProperties = map[string]filter.PropertyDefinition{

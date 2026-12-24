@@ -2,6 +2,10 @@ package modelcatalog
 
 import (
 	"context"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/kubeflow/hub/catalog/internal/catalog/modelcatalog/models"
@@ -760,4 +764,104 @@ func TestIntegration_ConfigurableProperties(t *testing.T) {
 		}
 		assert.LessOrEqual(t, dedupCount, 1, "With recommendations=true, should deduplicate similar configs")
 	})
+}
+
+// TestIntegration_SameModelInTwoSources verifies that each source has its own artifacts for a
+// model that both contain.
+func TestIntegration_SameModelInTwoSources(t *testing.T) {
+	sharedDB, cleanup := testutils.SetupPostgresWithMigrations(t, testhelpers.MustDatastoreSpec(t))
+	defer cleanup()
+
+	modelTypeID := testhelpers.GetCatalogModelTypeIDForDBTest(t, sharedDB)
+	modelArtifactTypeID := testhelpers.GetCatalogModelArtifactTypeIDForDBTest(t, sharedDB)
+	metricsArtifactTypeID := testhelpers.GetCatalogMetricsArtifactTypeIDForDBTest(t, sharedDB)
+
+	modelRepo := modelservice.NewCatalogModelRepository(sharedDB, modelTypeID)
+	modelArtifactRepo := modelservice.NewCatalogModelArtifactRepository(sharedDB, modelArtifactTypeID)
+	metricsArtifactRepo := modelservice.NewCatalogMetricsArtifactRepository(sharedDB, metricsArtifactTypeID)
+	artifactRepo := service.NewCatalogArtifactRepository(sharedDB, map[string]int32{
+		service.CatalogModelArtifactTypeName:   modelArtifactTypeID,
+		service.CatalogMetricsArtifactTypeName: metricsArtifactTypeID,
+	})
+	provider := NewDBCatalog(Services{
+		CatalogModelRepository:           modelRepo,
+		CatalogArtifactRepository:        artifactRepo,
+		CatalogModelArtifactRepository:   modelArtifactRepo,
+		CatalogMetricsArtifactRepository: metricsArtifactRepo,
+		CatalogSourceRepository:          service.NewCatalogSourceRepository(sharedDB, testhelpers.GetCatalogSourceTypeIDForDBTest(t, sharedDB)),
+		PropertyOptionsRepository:        service.NewPropertyOptionsRepository(sharedDB),
+	}, nil)
+
+	metricsDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(metricsDir, "metadata.json"), []byte(`{"id": "org/model"}`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(metricsDir, "performance.ndjson"), []byte(`{"id": "p1", "model_id": "org/model", "requests_per_second": 10}`), 0o600))
+	metricsLoader, err := NewPerformanceMetricsLoader([]string{metricsDir}, modelRepo, metricsArtifactRepo, map[string]int32{
+		service.CatalogModelTypeName:           modelTypeID,
+		service.CatalogMetricsArtifactTypeName: metricsArtifactTypeID,
+	})
+	require.NoError(t, err)
+
+	// load does what the loader does with a Hugging Face model of a source.
+	load := func(sourceID string) {
+		model, err := modelRepo.Save(&models.CatalogModelImpl{
+			TypeID:     &modelTypeID,
+			Attributes: &models.CatalogModelAttributes{Name: new(sourceID + ":org/model"), ExternalID: new("org/model")},
+			Properties: &[]dbmodels.Properties{dbmodels.NewStringProperty("source_id", sourceID, false)},
+		})
+		require.NoError(t, err)
+		require.NoError(t, artifactRepo.DeleteByParentID(service.CatalogModelArtifactTypeName, *model.GetID()))
+		require.NoError(t, artifactRepo.DeleteByParentID(service.CatalogMetricsArtifactTypeName, *model.GetID()))
+
+		_, err = modelArtifactRepo.Save(&models.CatalogModelArtifactImpl{
+			TypeID: &modelArtifactTypeID,
+			Attributes: &models.CatalogModelArtifactAttributes{
+				Name:       new("org/model-hf-artifact"),
+				ExternalID: new("org/model"),
+				URI:        new("hf://org/model"),
+			},
+		}, model.GetID())
+		require.NoError(t, err)
+		assert.NoError(t, metricsLoader.Load(context.Background(), ModelProviderRecord{Model: model}), "metrics of source %s", sourceID)
+	}
+
+	// artifacts returns the names and the external IDs of the artifacts of a source, by ID.
+	artifacts := func(sourceID, filterQuery string) map[string][2]string {
+		list, err := provider.GetArtifacts(context.Background(), "org/model", sourceID, ListArtifactsParams{PageSize: 10, FilterQuery: filterQuery})
+		require.NoError(t, err)
+		found := map[string][2]string{}
+		for _, artifact := range list.Items {
+			if a := artifact.CatalogModelArtifact; a != nil {
+				found[*a.Id] = [2]string{*a.Name, *a.ExternalId}
+			} else {
+				a := artifact.CatalogMetricsArtifact
+				found[*a.Id] = [2]string{*a.Name, *a.ExternalId}
+			}
+		}
+		return found
+	}
+	modelArtifact := [2]string{"org/model-hf-artifact", "org/model"}
+	metricsArtifact := [2]string{"performance-p1", "p1"}
+
+	load("source-a")
+	load("source-b")
+	artifactsOfA, artifactsOfB := artifacts("source-a", ""), artifacts("source-b", "")
+	assert.ElementsMatch(t, [][2]string{modelArtifact, metricsArtifact}, slices.Collect(maps.Values(artifactsOfA)))
+	assert.ElementsMatch(t, [][2]string{modelArtifact, metricsArtifact}, slices.Collect(maps.Values(artifactsOfB)))
+	for id := range artifactsOfA {
+		assert.NotContains(t, artifactsOfB, id, "the sources should not share an artifact")
+	}
+
+	// Loading a source again replaces its own artifacts only.
+	load("source-a")
+	assert.Len(t, artifacts("source-a", ""), 2)
+	assert.Equal(t, artifactsOfB, artifacts("source-b", ""))
+
+	// The filters use the names and external IDs that the API returns.
+	for _, filterQuery := range []string{
+		"name = 'performance-p1'",
+		"name LIKE 'performance-%'",
+		"externalId = 'p1'",
+	} {
+		assert.Equal(t, [][2]string{metricsArtifact}, slices.Collect(maps.Values(artifacts("source-b", filterQuery))), filterQuery)
+	}
 }

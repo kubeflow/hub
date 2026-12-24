@@ -101,7 +101,7 @@ func (r *CatalogArtifactRepositoryImpl) List(listOptions models.CatalogArtifactL
 		// Parent resource Id is used later to filter by Attribution.context_id
 		query = query.Where("name LIKE ?", fmt.Sprintf("%%:%s", *listOptions.Name))
 	} else if listOptions.ExternalID != nil {
-		query = query.Where("external_id = ?", listOptions.ExternalID)
+		query = query.Where("SUBSTRING(external_id FROM STRPOS(external_id, ':') + 1) = ?", listOptions.ExternalID)
 	}
 
 	// Filter by artifact type(s) if specified
