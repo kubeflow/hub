@@ -40,7 +40,9 @@ func ensureArtifactName(artifact *openapi.Artifact) {
 	}
 }
 
-func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parentResourceId *string) (*openapi.Artifact, error) {
+// upsertArtifact creates or updates an artifact under its parent, if any. experimentRun is the
+// parent when it is an experiment run, and nil otherwise.
+func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parentResourceId *string, experimentRun *openapi.ExperimentRun) (*openapi.Artifact, error) {
 	var parentResourceIDPtr *int32
 
 	artToReturn := &openapi.Artifact{}
@@ -62,11 +64,8 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 	}
 
 	// Set experiment properties if the artifact is being linked to an experiment run
-	if parentResourceId != nil {
-		experimentRun, err := b.GetExperimentRunById(*parentResourceId)
-		if err == nil {
-			b.setExperimentPropertiesOnArtifact(artifact, experimentRun.ExperimentId, *parentResourceId)
-		}
+	if experimentRun != nil {
+		b.setExperimentPropertiesOnArtifact(artifact, experimentRun.ExperimentId, *experimentRun.Id)
 	}
 
 	if ma := artifact.ModelArtifact; ma != nil {
@@ -364,11 +363,11 @@ func (b *ModelRegistryService) UpsertModelVersionArtifact(artifact *openapi.Arti
 		return nil, err
 	}
 
-	return b.upsertArtifact(artifact, &parentResourceId)
+	return b.upsertArtifact(artifact, &parentResourceId, nil)
 }
 
 func (b *ModelRegistryService) UpsertArtifact(artifact *openapi.Artifact) (*openapi.Artifact, error) {
-	return b.upsertArtifact(artifact, nil)
+	return b.upsertArtifact(artifact, nil, nil)
 }
 
 func (b *ModelRegistryService) getArtifact(id string) (*openapi.Artifact, error) {

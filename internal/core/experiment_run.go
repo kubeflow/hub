@@ -203,31 +203,19 @@ func (b *ModelRegistryService) GetExperimentRuns(listOptions api.ListOptions, ex
 }
 
 func (b *ModelRegistryService) UpsertExperimentRunArtifact(artifact *openapi.Artifact, experimentRunId string) (*openapi.Artifact, error) {
-	_, err := b.GetExperimentRunById(experimentRunId)
+	experimentRun, err := b.GetExperimentRunById(experimentRunId)
 	if err != nil {
 		return nil, err
 	}
 
-	result, err := b.upsertArtifact(artifact, &experimentRunId)
+	result, err := b.upsertArtifact(artifact, &experimentRunId, experimentRun)
 	if err != nil {
 		return nil, err
 	}
 
 	// Only create metric history for experiment runs, and only if it's a metric
 	if result.Metric != nil {
-		// Ensure the metric has experiment custom properties for metric history
-		metricForHistory := *result.Metric
-
-		// Get the experiment run to extract experiment ID
-		experimentRun, err := b.GetExperimentRunById(experimentRunId)
-		if err == nil {
-			// Set experiment fields as both direct fields (for API) and custom properties (for database/filterQuery)
-			metricForHistory.ExperimentId = &experimentRun.ExperimentId
-			metricForHistory.ExperimentRunId = &experimentRunId
-			setExperimentPropertiesOnCustomProperties(&metricForHistory.CustomProperties, experimentRun.ExperimentId, experimentRunId)
-		}
-
-		err = b.InsertMetricHistory(&metricForHistory, experimentRunId)
+		err = b.insertMetricHistory(result.Metric, experimentRun)
 		if err != nil {
 			return nil, fmt.Errorf("failed to insert metric history for metric %s: %w", *result.Metric.Name, err)
 		}
@@ -337,10 +325,17 @@ func (b *ModelRegistryService) InsertMetricHistory(metric *openapi.Metric, exper
 	}
 
 	// Validate that the experiment run exists
-	_, err := b.GetExperimentRunById(experimentRunId)
+	experimentRun, err := b.GetExperimentRunById(experimentRunId)
 	if err != nil {
 		return fmt.Errorf("experiment run not found: %w", err)
 	}
+
+	return b.insertMetricHistory(metric, experimentRun)
+}
+
+// insertMetricHistory inserts a metric history record for an experiment run that is already loaded
+func (b *ModelRegistryService) insertMetricHistory(metric *openapi.Metric, experimentRun *openapi.ExperimentRun) error {
+	experimentRunId := *experimentRun.Id
 
 	// Convert experiment run ID to int32
 	experimentRunIdInt32, err := apiutils.ValidateIDAsInt32(experimentRunId, "experiment run")
@@ -366,11 +361,6 @@ func (b *ModelRegistryService) InsertMetricHistory(metric *openapi.Metric, exper
 
 	// Set experiment properties on the metric before converting
 	// This ensures the experiment context is available as custom properties for the converter
-	experimentRun, err := b.GetExperimentRunById(experimentRunId)
-	if err != nil {
-		return fmt.Errorf("failed to get experiment run: %w", err)
-	}
-
 	// Create a temporary artifact to use the existing helper function
 	tempArtifact := &openapi.Artifact{Metric: &metricHistory}
 	b.setExperimentPropertiesOnArtifact(tempArtifact, experimentRun.ExperimentId, experimentRunId)
