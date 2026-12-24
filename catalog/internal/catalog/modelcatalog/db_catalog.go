@@ -33,7 +33,7 @@ func NewDBCatalog(services Services, sources *SourceCollection) APIProvider {
 		catalogArtifactRepository: services.CatalogArtifactRepository,
 		catalogModelRepository:    services.CatalogModelRepository,
 		propertyOptionsRepository: services.PropertyOptionsRepository,
-		performanceService:        NewPerformanceArtifactService(services.CatalogArtifactRepository, services.CatalogModelRepository),
+		performanceService:        NewPerformanceArtifactService(services.CatalogArtifactRepository),
 		sources:                   sources,
 	}
 }
@@ -640,12 +640,6 @@ func (d *dbCatalogImpl) FindModelsWithRecommendedLatency(
 			continue
 		}
 
-		// Extract source ID from model properties
-		sourceID := ""
-		if apiModel.SourceId != nil {
-			sourceID = *apiModel.SourceId
-		}
-
 		// Transform filter query from models format to performance artifacts format
 		// Models API: artifacts.use_case.string_value='chatbot'
 		// Performance API: use_case.string_value='chatbot'
@@ -656,15 +650,9 @@ func (d *dbCatalogImpl) FindModelsWithRecommendedLatency(
 			filterQuery = strings.ReplaceAll(filterQuery, "artifacts.", "")
 		}
 
-		// Use stored (namespaced) name for lookup: sourceId:modelName
-		namespacedName := ""
-		if model.GetAttributes() != nil && model.GetAttributes().Name != nil {
-			namespacedName = *model.GetAttributes().Name
-		}
 		latency, err := d.performanceService.GetMinimumRecommendedLatency(
 			ctx,
-			namespacedName,
-			sourceID,
+			*model.GetID(),
 			paretoParams,
 			filterQuery,
 		)
