@@ -1,10 +1,13 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	platformproxy "github.com/kubeflow/hub/internal/platform/proxy"
 	"github.com/stretchr/testify/assert"
@@ -72,4 +75,67 @@ func TestReadOnlyHealthBeforeServiceInitialization(t *testing.T) {
 			assert.Equal(t, platformproxy.StatusFail, body["status"])
 		})
 	}
+}
+
+func TestListenAndServe_FinishesRunningRequests(t *testing.T) {
+	address := make(chan string, 1)
+	started := make(chan struct{})
+	finish := make(chan struct{})
+	server := &http.Server{
+		Addr: "127.0.0.1:0",
+		BaseContext: func(listener net.Listener) context.Context {
+			address <- listener.Addr().String()
+			return context.Background()
+		},
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			close(started)
+			<-finish
+			w.WriteHeader(http.StatusNoContent)
+		}),
+	}
+
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	served := make(chan error, 1)
+	go func() { served <- listenAndServe(ctx, server) }()
+
+	serverAddress := <-address
+	status := make(chan int, 1)
+	go func() {
+		resp, err := http.Get("http://" + serverAddress)
+		if err != nil {
+			status <- 0
+			return
+		}
+		_ = resp.Body.Close()
+		status <- resp.StatusCode
+	}()
+
+	<-started
+	stop()
+
+	require.Eventually(t, func() bool {
+		conn, err := net.Dial("tcp", serverAddress)
+		if err == nil {
+			_ = conn.Close()
+		}
+		return err != nil
+	}, 5*time.Second, 10*time.Millisecond, "new connections should be refused")
+	select {
+	case err := <-served:
+		t.Fatalf("the server stopped before the end of the request: %v", err)
+	default:
+	}
+
+	close(finish)
+	assert.Equal(t, http.StatusNoContent, <-status)
+	assert.NoError(t, <-served)
+}
+
+func TestListenAndServe_ReturnsListenError(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = listener.Close() }()
+
+	assert.Error(t, listenAndServe(t.Context(), &http.Server{Addr: listener.Addr().String()}))
 }
