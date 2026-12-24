@@ -10,6 +10,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestAgentRepositoryList_Query(t *testing.T) {
+	sharedDB, cleanup := testutils.SetupPostgresWithMigrations(t, testDatastoreSpec())
+	defer cleanup()
+
+	repo := NewAgentRepository(sharedDB, getAgentTypeID(t, sharedDB))
+
+	for _, name := range []string{"vendor-hub:support-triage", "vendor-hub:code-review"} {
+		_, err := repo.Save(&models.AgentImpl{
+			Attributes: &models.AgentAttributes{Name: &name},
+			Properties: &[]dbmodels.Properties{{Name: "source_id", StringValue: new("vendor-hub")}},
+		})
+		require.NoError(t, err)
+	}
+
+	result, err := repo.List(&models.AgentListOptions{Query: new("Triage")})
+	require.NoError(t, err)
+	require.Len(t, result.Items, 1)
+	assert.Equal(t, "vendor-hub:support-triage", *result.Items[0].GetAttributes().Name)
+
+	// The source ID that prefixes the stored name is not part of the agent's name.
+	result, err = repo.List(&models.AgentListOptions{Query: new("vendor")})
+	require.NoError(t, err)
+	assert.Empty(t, result.Items)
+}
+
 func TestAgentRepository(t *testing.T) {
 	sharedDB, cleanup := testutils.SetupPostgresWithMigrations(t, testDatastoreSpec())
 	defer cleanup()

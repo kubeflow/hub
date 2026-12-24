@@ -416,6 +416,13 @@ func TestDBCatalog(t *testing.T) {
 
 		assert.GreaterOrEqual(t, result.Size, int32(3), "Should return at least 3 models matching 'model'")
 
+		// The models are stored as "query-test-source:<name>", but the source is not part of their name
+		params.Query = "query-test"
+		result, err = dbCatalog.ListModels(ctx, params)
+		require.NoError(t, err)
+
+		assert.Equal(t, int32(0), result.Size, "Should not match the source ID")
+
 		// Test query that should return no results
 		params.Query = "nonexistent"
 		result, err = dbCatalog.ListModels(ctx, params)
