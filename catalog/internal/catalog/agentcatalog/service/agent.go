@@ -196,7 +196,12 @@ func applyAgentListFilters(query *gorm.DB, listOptions *models.AgentListOptions)
 
 func (r *AgentRepositoryImpl) createAgentPaginationToken(lastItem schema.Context, listOptions *models.AgentListOptions) string {
 	if listOptions.GetOrderBy() == "NAME" {
-		return pagination.CreateNamePaginationToken(lastItem.ID, &lastItem.Name)
+		// ApplyNameOrdering compares the names without the source ID that prefixes them.
+		displayName := lastItem.Name
+		if _, after, ok := strings.Cut(lastItem.Name, ":"); ok {
+			displayName = after
+		}
+		return pagination.CreateNamePaginationToken(lastItem.ID, &displayName)
 	}
 	return r.CreateDefaultPaginationToken(lastItem, listOptions)
 }
@@ -207,7 +212,7 @@ func (r *AgentRepositoryImpl) applyAgentCustomOrdering(query *gorm.DB, listOptio
 	orderBy := listOptions.GetOrderBy()
 
 	if orderBy == "NAME" {
-		return pagination.ApplyNameOrdering(query, contextTable, listOptions.GetSortOrder(), listOptions.GetNextPageToken(), listOptions.GetPageSize(), false)
+		return pagination.ApplyNameOrdering(query, contextTable, listOptions.GetSortOrder(), listOptions.GetNextPageToken(), listOptions.GetPageSize(), true)
 	}
 
 	return r.ApplyStandardPagination(query, listOptions, []models.Agent{})

@@ -38,7 +38,7 @@ func CreateNamePaginationToken(entityID int32, name *string) string {
 //   - nextPageToken: Optional pagination token for cursor-based pagination
 //   - pageSize: The page size (0 means no limit)
 //   - stripSourcePrefix: When true, strips the "sourceId:" prefix before sorting.
-//     Only models use prefixed names; artifacts and MCP servers do not.
+//     Models and agents use prefixed names; artifacts, MCP servers and skills do not.
 //
 // Returns the modified query with NAME ordering and pagination applied.
 func ApplyNameOrdering(query *gorm.DB, tableName string, sortOrder string, nextPageToken string, pageSize int32, stripSourcePrefix bool) *gorm.DB {
