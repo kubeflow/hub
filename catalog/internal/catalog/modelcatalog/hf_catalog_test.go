@@ -1686,6 +1686,56 @@ func TestClassifyModelTypeFromTasks(t *testing.T) {
 			expected: ModelTypePredictive,
 		},
 		{
+			name:     "all generative task types - image-text-to-text",
+			tasks:    []string{"image-text-to-text"},
+			expected: ModelTypeGenerative,
+		},
+		{
+			name:     "all generative task types - any-to-any",
+			tasks:    []string{"any-to-any"},
+			expected: ModelTypeGenerative,
+		},
+		{
+			name:     "all generative task types - automatic-speech-recognition",
+			tasks:    []string{"automatic-speech-recognition"},
+			expected: ModelTypeGenerative,
+		},
+		{
+			name:     "all generative task types - text-to-video",
+			tasks:    []string{"text-to-video"},
+			expected: ModelTypeGenerative,
+		},
+		{
+			name:     "all predictive task types - token-classification",
+			tasks:    []string{"token-classification"},
+			expected: ModelTypePredictive,
+		},
+		{
+			name:     "all predictive task types - sentence-similarity",
+			tasks:    []string{"sentence-similarity"},
+			expected: ModelTypePredictive,
+		},
+		{
+			name:     "all predictive task types - text-ranking",
+			tasks:    []string{"text-ranking"},
+			expected: ModelTypePredictive,
+		},
+		{
+			name:     "all predictive task types - tabular-regression",
+			tasks:    []string{"tabular-regression"},
+			expected: ModelTypePredictive,
+		},
+		{
+			name:     "all predictive task types - time-series-forecasting",
+			tasks:    []string{"time-series-forecasting"},
+			expected: ModelTypePredictive,
+		},
+		{
+			name:     "task that is neither generative nor predictive",
+			tasks:    []string{"reinforcement-learning"},
+			expected: ModelTypeUnknown,
+		},
+		{
 			name:     "unknown task with recognized task - should classify based on recognized",
 			tasks:    []string{"unknown-task", "text-generation"},
 			expected: ModelTypeGenerative,
