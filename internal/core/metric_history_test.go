@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/kubeflow/hub/internal/platform/db/schema"
+	"github.com/kubeflow/hub/internal/testutils"
 	"github.com/kubeflow/hub/pkg/api"
 	"github.com/kubeflow/hub/pkg/openapi"
 	"github.com/stretchr/testify/assert"
@@ -791,6 +793,43 @@ func TestGetExperimentRunsMetricHistoryBulk(t *testing.T) {
 	for _, item := range result.Items {
 		assert.Equal(t, int64(1), *item.Step, "all returned metrics should be from step 1")
 	}
+}
+
+func TestUpsertRunArtifactLoadsTheRunOnce(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+	service := createModelRegistryService(t, db)
+
+	savedExperiment, err := service.UpsertExperiment(&openapi.Experiment{Name: "test-experiment-lookups"})
+	require.NoError(t, err)
+	savedExperimentRun, err := service.UpsertExperimentRun(&openapi.ExperimentRun{Name: new("test-experiment-run-lookups")}, savedExperiment.Id)
+	require.NoError(t, err)
+
+	// Runs are stored in the Context table, and nothing else is read from it to log an artifact.
+	runQueries := testutils.CountQueries(t, db, schema.TableNameContext)
+
+	metric, err := service.UpsertExperimentRunArtifact(&openapi.Artifact{
+		Metric: &openapi.Metric{Name: new("loss"), Value: new(0.5)},
+	}, *savedExperimentRun.Id)
+	require.NoError(t, err)
+	assert.Equal(t, 1, *runQueries, "logging a metric and its history should load the run once")
+	assert.Equal(t, savedExperiment.Id, metric.Metric.ExperimentId)
+	assert.Equal(t, savedExperimentRun.Id, metric.Metric.ExperimentRunId)
+
+	*runQueries = 0
+	parameter, err := service.UpsertExperimentRunArtifact(&openapi.Artifact{
+		Parameter: &openapi.Parameter{Name: new("lr"), Value: new("0.1")},
+	}, *savedExperimentRun.Id)
+	require.NoError(t, err)
+	assert.Equal(t, 1, *runQueries, "logging a parameter should load the run once")
+	assert.Equal(t, savedExperiment.Id, parameter.Parameter.ExperimentId)
+	assert.Equal(t, savedExperimentRun.Id, parameter.Parameter.ExperimentRunId)
+
+	history, err := service.GetExperimentRunMetricHistory(new("loss"), nil, api.ListOptions{}, savedExperimentRun.Id)
+	require.NoError(t, err)
+	require.Len(t, history.Items, 1)
+	assert.Equal(t, savedExperiment.Id, history.Items[0].ExperimentId)
+	assert.Equal(t, savedExperimentRun.Id, history.Items[0].ExperimentRunId)
 }
 
 func TestGetExperimentRunMetricHistoryExperimentFields(t *testing.T) {
