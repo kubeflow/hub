@@ -294,7 +294,7 @@ func applyCatalogModelListFilters(query *gorm.DB, listOptions *models.CatalogMod
 	contextTable := utils.GetTableName(query.Statement.DB, &schema.Context{})
 
 	if listOptions.Name != nil {
-		query = query.Where(fmt.Sprintf("%s.name LIKE ?", contextTable), listOptions.Name)
+		query = query.Where(fmt.Sprintf("%s.name = ?", contextTable), *listOptions.Name)
 	} else if listOptions.ExternalID != nil {
 		extID := *listOptions.ExternalID
 		// Match both exact and namespaced (sourceId:externalId) so existing integrations
