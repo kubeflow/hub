@@ -18,6 +18,8 @@ import (
 	"github.com/kubeflow/hub/internal/platform/datastore"
 )
 
+var _ plugin.Reconnectable = (*Plugin)(nil)
+
 type Plugin struct {
 	*plugin.PluginBase
 	loader   *agentcatalog.AgentLoader
@@ -56,13 +58,17 @@ func (p *Plugin) DatastoreEntries() []plugin.DatastoreEntry {
 	}
 }
 
-func (p *Plugin) Init(_ context.Context, cfg plugin.Config) error {
-	p.services = agentcatalog.Services{
-		AgentRepository:                 plugin.GetRepo[agentmodels.AgentRepository](cfg.RepoSet),
-		AgentTemplateArtifactRepository: plugin.GetRepo[agentmodels.AgentTemplateArtifactRepository](cfg.RepoSet),
-		CatalogSourceRepository:         plugin.GetRepo[models.CatalogSourceRepository](cfg.RepoSet),
-		PropertyOptionsRepository:       plugin.GetRepo[models.PropertyOptionsRepository](cfg.RepoSet),
+func buildAgentServices(repoSet datastore.RepoSet) agentcatalog.Services {
+	return agentcatalog.Services{
+		AgentRepository:                 plugin.GetRepo[agentmodels.AgentRepository](repoSet),
+		AgentTemplateArtifactRepository: plugin.GetRepo[agentmodels.AgentTemplateArtifactRepository](repoSet),
+		CatalogSourceRepository:         plugin.GetRepo[models.CatalogSourceRepository](repoSet),
+		PropertyOptionsRepository:       plugin.GetRepo[models.PropertyOptionsRepository](repoSet),
 	}
+}
+
+func (p *Plugin) Init(_ context.Context, cfg plugin.Config) error {
+	p.services = buildAgentServices(cfg.RepoSet)
 
 	base := basecatalog.NewBaseLoader(cfg.ConfigPaths)
 	p.loader = agentcatalog.NewAgentLoader(p.services, base)
@@ -81,6 +87,12 @@ func (p *Plugin) Init(_ context.Context, cfg plugin.Config) error {
 		},
 	})
 
+	return nil
+}
+
+func (p *Plugin) Reconnect(_ context.Context, cfg plugin.Config) error {
+	p.services = buildAgentServices(cfg.RepoSet)
+	p.loader.UpdateServices(p.services)
 	return nil
 }
 
