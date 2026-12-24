@@ -1,3 +1,4 @@
+import gzip
 import io
 import mimetypes
 import os
@@ -6,6 +7,8 @@ import tarfile
 import zipfile
 from pathlib import Path
 from unittest.mock import Mock, call, patch
+from requests import Response
+from urllib3 import HTTPResponse
 from job.download import download_from_http, download_from_s3, unpack_archive_file
 from job.config import get_config
 from job.mr_client import validate_and_get_model_registry_client
@@ -455,6 +458,25 @@ def test_http_download_extracts_safe_archive(tmp_path, archive_type):
     assert (dest_dir / "nested/model.bin").read_bytes() == b"model"
     assert (dest_dir / "config.json").read_bytes() == b"{}"
     assert not (dest_dir / archive.name).exists()
+
+
+@pytest.mark.parametrize("encoding", [None, "gzip"])
+def test_http_download_decodes_content_encoding(tmp_path, encoding):
+    model = b"model weights " * 100_000
+    headers = {"Content-Encoding": encoding} if encoding else {}
+    body = gzip.compress(model) if encoding else model
+    response = Response()
+    response.status_code = 200
+    response.headers["Content-Type"] = "application/octet-stream"
+    # same arguments as the requests adapter
+    response.raw = HTTPResponse(
+        body=io.BytesIO(body), headers=headers, preload_content=False, decode_content=False
+    )
+
+    with patch("job.download.requests.get", return_value=response):
+        download_from_http("https://example.test/model.bin", str(tmp_path))
+
+    assert (tmp_path / "model.bin").read_bytes() == model
 
 
 @pytest.mark.parametrize("source_key", ["test-key", "test-key/"])

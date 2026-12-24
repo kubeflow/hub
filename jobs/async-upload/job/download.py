@@ -140,6 +140,8 @@ def download_from_http(uri: str, dest_dir: str) -> str:
 
         dest_path = os.path.join(dest_dir, filename)
         os.makedirs(dest_dir, exist_ok=True)
+        # response.raw returns the bytes as sent, still compressed if the server set a Content-Encoding
+        response.raw.decode_content = True
         with open(dest_path, "wb") as dest_file:
             shutil.copyfileobj(response.raw, dest_file)
 
