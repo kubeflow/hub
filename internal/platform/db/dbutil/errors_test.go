@@ -45,6 +45,31 @@ func TestIsDatabaseTypeConversionError(t *testing.T) {
 			expected: true,
 		},
 		{
+			name:     "PostgreSQL LIKE on a number",
+			err:      errors.New(`ERROR: operator does not exist: integer ~~ unknown (SQLSTATE 42883)`),
+			expected: true,
+		},
+		{
+			name:     "PostgreSQL connection limit",
+			err:      errors.New("failed to connect to `user=postgres database=hub`: server error: FATAL: sorry, too many clients already (SQLSTATE 53300)"),
+			expected: false,
+		},
+		{
+			name:     "PostgreSQL statement timeout",
+			err:      errors.New("ERROR: canceling statement due to statement timeout (SQLSTATE 57014)"),
+			expected: false,
+		},
+		{
+			name:     "PostgreSQL server shutting down",
+			err:      errors.New("FATAL: terminating connection due to administrator command (SQLSTATE 57P01)"),
+			expected: false,
+		},
+		{
+			name:     "PostgreSQL missing table",
+			err:      errors.New(`ERROR: relation "Context" does not exist (SQLSTATE 42P01)`),
+			expected: false,
+		},
+		{
 			name:     "MySQL incorrect double value",
 			err:      errors.New(`Error 1366: Incorrect double value: 'x' for column 'value'`),
 			expected: true,

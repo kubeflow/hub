@@ -23,7 +23,11 @@ func IsDatabaseTypeConversionError(err error) bool {
 	// type conversion error patterns (in lowercase for case-insensitive matching)
 	errorPatterns := []string{
 		"invalid input syntax",
-		"sqlstate",
+		// Every PostgreSQL error carries a SQLSTATE. Only match the ones a value or an operator
+		// of the filter can cause: the others, such as 53300 (too many connections) or 57014
+		// (statement timeout), are server failures.
+		"sqlstate 22",    // class 22: data exceptions
+		"sqlstate 42883", // undefined operator, such as LIKE on a number
 		"incorrect double value",
 		"incorrect integer value",
 		"truncated incorrect",
