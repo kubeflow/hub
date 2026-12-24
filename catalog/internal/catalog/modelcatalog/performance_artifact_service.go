@@ -353,14 +353,23 @@ func (s *PerformanceArtifactService) extractCustomPropertiesDoubleValue(props *[
 	if props != nil {
 		for _, prop := range *props {
 			if prop.Name == name {
-				if prop.DoubleValue != nil {
-					value = *prop.DoubleValue
+				if number := numericValue(prop); number != nil {
+					value = *number
 				}
 				break
 			}
 		}
 	}
 	return value
+}
+
+// numericValue returns the value of a number property, or nil if it has none.
+// Whole numbers in performance data are stored as integers.
+func numericValue(prop dbmodels.Properties) *float64 {
+	if prop.DoubleValue == nil && prop.IntValue != nil {
+		return new(float64(*prop.IntValue))
+	}
+	return prop.DoubleValue
 }
 
 func (s *PerformanceArtifactService) extractCustomPropertiesIntValue(props *[]dbmodels.Properties, name string, def int32) int32 {
@@ -498,9 +507,9 @@ func (s *PerformanceArtifactService) GetMinimumRecommendedLatency(
 		customProps := artifact.GetCustomProperties()
 		if customProps != nil {
 			for _, prop := range *customProps {
-				if prop.Name == params.LatencyProperty && prop.DoubleValue != nil {
-					if minLatency == nil || *prop.DoubleValue < *minLatency {
-						minLatency = prop.DoubleValue
+				if latency := numericValue(prop); prop.Name == params.LatencyProperty && latency != nil {
+					if minLatency == nil || *latency < *minLatency {
+						minLatency = latency
 					}
 				}
 			}
