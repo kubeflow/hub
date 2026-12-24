@@ -18,13 +18,9 @@ var CatalogOrderByColumns = map[string]string{
 }
 
 // CreateNamePaginationToken creates a pagination token for NAME ordering.
-// If name is nil, it falls back to using the entity ID.
+// If name is nil, the value of the cursor is empty.
 func CreateNamePaginationToken(entityID int32, name *string) string {
-	if name != nil {
-		return scopes.CreateNextPageToken(entityID, *name)
-	}
-	// Fallback to ID if name is nil
-	return scopes.CreateNextPageToken(entityID, fmt.Sprintf("%d", entityID))
+	return scopes.CreateNextPageToken(entityID, name)
 }
 
 // ApplyNameOrdering applies NAME-based ordering with cursor pagination to a query.
@@ -69,10 +65,22 @@ func ApplyNameOrdering(query *gorm.DB, tableName string, sortOrder string, nextP
 		if order == "DESC" {
 			cmp = "<"
 		}
-		// Use proper string comparison with display name and ID as tie-breaker
-		query = query.Where(
-			fmt.Sprintf("(%s %s ? OR (%s = ? AND %s.id > ?))", nameExpr, cmp, nameExpr, tableName),
-			cursor.Value, cursor.Value, cursor.ID)
+		// Entities without a name (NULL) come last in ascending order and first in
+		// descending order. A comparison with NULL is never true, so they need
+		// their own conditions.
+		switch {
+		case cursor.Value == "" && order == "ASC":
+			query = query.Where(fmt.Sprintf("(%s IS NULL AND %s.id > ?)", nameExpr, tableName), cursor.ID)
+		case cursor.Value == "":
+			query = query.Where(fmt.Sprintf("(%s IS NOT NULL OR %s.id > ?)", nameExpr, tableName), cursor.ID)
+		default:
+			// Use proper string comparison with display name and ID as tie-breaker
+			condition := fmt.Sprintf("%s %s ? OR (%s = ? AND %s.id > ?)", nameExpr, cmp, nameExpr, tableName)
+			if order == "ASC" {
+				condition += fmt.Sprintf(" OR %s IS NULL", nameExpr)
+			}
+			query = query.Where("("+condition+")", cursor.Value, cursor.Value, cursor.ID)
+		}
 	}
 
 	// Apply pagination limit

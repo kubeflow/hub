@@ -690,6 +690,57 @@ func TestCatalogArtifactRepository(t *testing.T) {
 		}
 	})
 
+	t.Run("TestNameOrderingPagination_WithoutNames", func(t *testing.T) {
+		savedTestModel, err := catalogModelRepo.Save(&modelcatalogmodels.CatalogModelImpl{
+			TypeID:     new(int32(catalogModelTypeID)),
+			Attributes: &modelcatalogmodels.CatalogModelAttributes{Name: new("test-model-with-unnamed-artifacts")},
+		})
+		require.NoError(t, err)
+
+		names := []*string{nil, new("unnamed-test-b"), nil, new("unnamed-test-a"), nil}
+		ids := make([]int32, len(names))
+		for i, name := range names {
+			saved, err := modelArtifactRepo.Save(&modelcatalogmodels.CatalogModelArtifactImpl{
+				TypeID:     new(int32(modelArtifactTypeID)),
+				Attributes: &modelcatalogmodels.CatalogModelArtifactAttributes{Name: name, URI: new("s3://bucket/model")},
+			}, savedTestModel.GetID())
+			require.NoError(t, err)
+			ids[i] = *saved.GetID()
+		}
+
+		for sortOrder, expected := range map[string][]int32{
+			"ASC":  {ids[3], ids[1], ids[0], ids[2], ids[4]},
+			"DESC": {ids[0], ids[2], ids[4], ids[1], ids[3]},
+		} {
+			for pageSize := int32(1); pageSize <= 5; pageSize++ {
+				t.Run(fmt.Sprintf("%s by %d", sortOrder, pageSize), func(t *testing.T) {
+					var listed []int32
+					nextPageToken := ""
+					for {
+						result, err := repo.List(models.CatalogArtifactListOptions{
+							ParentResourceID: savedTestModel.GetID(),
+							Pagination: dbmodels.Pagination{
+								OrderBy:       new("NAME"),
+								SortOrder:     &sortOrder,
+								PageSize:      &pageSize,
+								NextPageToken: &nextPageToken,
+							},
+						})
+						require.NoError(t, err)
+						for _, artifact := range result.Items {
+							listed = append(listed, *artifact.CatalogModelArtifact.GetID())
+						}
+						nextPageToken = result.NextPageToken
+						if nextPageToken == "" || len(listed) > len(expected) {
+							break
+						}
+					}
+					assert.Equal(t, expected, listed)
+				})
+			}
+		}
+	})
+
 	t.Run("TestCustomPropertyOrdering_DoubleValue", func(t *testing.T) {
 		// Create a new model for this test
 		testModel := &modelcatalogmodels.CatalogModelImpl{
