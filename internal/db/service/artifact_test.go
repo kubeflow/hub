@@ -9,6 +9,7 @@ import (
 	"github.com/kubeflow/hub/internal/db/service"
 	"github.com/kubeflow/hub/internal/defaults"
 	"github.com/kubeflow/hub/internal/platform/apiutils"
+	"github.com/kubeflow/hub/internal/platform/db/schema"
 	"github.com/kubeflow/hub/internal/testutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -503,5 +504,39 @@ func TestArtifactRepository(t *testing.T) {
 
 		assert.False(t, foundStandaloneModel, "Should NOT find standalone model artifact when filtering by model version")
 		assert.False(t, foundStandaloneDoc, "Should NOT find standalone doc artifact when filtering by model version")
+	})
+
+	t.Run("TestListLoadsPropertiesInOneQuery", func(t *testing.T) {
+		modelArtifactRepo := service.NewModelArtifactRepository(sharedDB, modelArtifactTypeID)
+		for i := range 3 {
+			name := fmt.Sprintf("batched-artifact-%d", i)
+			_, err := modelArtifactRepo.Save(&models.ModelArtifactImpl{
+				TypeID:           new(modelArtifactTypeID),
+				Attributes:       &models.ModelArtifactAttributes{Name: new(name)},
+				CustomProperties: &[]models.Properties{{Name: "batched-owner", StringValue: new(name)}},
+			}, nil)
+			require.NoError(t, err)
+		}
+
+		propertyQueries := testutils.CountQueries(t, sharedDB, schema.TableNameArtifactProperty)
+
+		result, err := repo.List(models.ArtifactListOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, 1, *propertyQueries, "property queries must not grow with the number of artifacts")
+
+		found := 0
+		for _, item := range result.Items {
+			if item.ModelArtifact == nil {
+				continue
+			}
+			artifact := *item.ModelArtifact
+			for _, prop := range *artifact.GetCustomProperties() {
+				if prop.Name == "batched-owner" {
+					assert.Equal(t, *artifact.GetAttributes().Name, *prop.StringValue)
+					found++
+				}
+			}
+		}
+		assert.Equal(t, 3, found)
 	})
 }

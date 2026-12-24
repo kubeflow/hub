@@ -10,6 +10,7 @@ import (
 	"github.com/kubeflow/hub/catalog/internal/db/service"
 	"github.com/kubeflow/hub/catalog/internal/testhelpers"
 	dbmodels "github.com/kubeflow/hub/internal/platform/db/entity"
+	"github.com/kubeflow/hub/internal/platform/db/schema"
 	"github.com/kubeflow/hub/internal/testutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -297,6 +298,43 @@ func TestCatalogArtifactRepository(t *testing.T) {
 		require.NotNil(t, result)
 		assert.LessOrEqual(t, len(result.Items), 3, "Should respect page size limit")
 		assert.GreaterOrEqual(t, len(result.Items), 1, "Should return at least one item")
+	})
+
+	t.Run("List_LoadsPropertiesInOneQuery", func(t *testing.T) {
+		for i := range 3 {
+			name := fmt.Sprintf("batched-artifact-%d", i)
+			_, err := metricsArtifactRepo.Save(&modelcatalogmodels.CatalogMetricsArtifactImpl{
+				TypeID: new(int32(metricsArtifactTypeID)),
+				Attributes: &modelcatalogmodels.CatalogMetricsArtifactAttributes{
+					Name:         new(name),
+					MetricsType:  modelcatalogmodels.MetricsTypeAccuracy,
+					ArtifactType: new("metrics-artifact"),
+				},
+				CustomProperties: &[]dbmodels.Properties{{Name: "batched-owner", StringValue: new(name)}},
+			}, savedCatalogModel.GetID())
+			require.NoError(t, err)
+		}
+
+		propertyQueries := testutils.CountQueries(t, sharedDB, schema.TableNameArtifactProperty)
+
+		result, err := repo.List(models.CatalogArtifactListOptions{ParentResourceID: savedCatalogModel.GetID()})
+		require.NoError(t, err)
+		assert.Equal(t, 1, *propertyQueries, "property queries must not grow with the number of artifacts")
+
+		found := 0
+		for _, item := range result.Items {
+			artifact, ok := item.CatalogMetricsArtifact.(modelcatalogmodels.CatalogMetricsArtifact)
+			if !ok {
+				continue
+			}
+			for _, prop := range *artifact.GetCustomProperties() {
+				if prop.Name == "batched-owner" {
+					assert.Equal(t, *artifact.GetAttributes().Name, *prop.StringValue)
+					found++
+				}
+			}
+		}
+		assert.Equal(t, 3, found)
 	})
 
 	t.Run("List_InvalidArtifactType", func(t *testing.T) {
