@@ -294,6 +294,15 @@ func TestQueryBuilderPropertyTypeSuffix(t *testing.T) {
 			description:       "Should use double_value column for budget property",
 		},
 		{
+			name:              "Escaped custom property with explicit double_value",
+			entityType:        EntityTypeContext,
+			restEntityType:    RestEntityExperiment,
+			query:             "`total-budget`.double_value > 12000",
+			expectedSQL:       "total-budget",
+			expectedValueType: DoubleValueType,
+			description:       "Should use double_value column for an escaped property",
+		},
+		{
 			name:              "Custom property with explicit int_value",
 			entityType:        EntityTypeContext,
 			restEntityType:    RestEntityExperiment,
