@@ -56,7 +56,7 @@ func (b *ModelRegistryService) UpsertServeModel(serveModel *openapi.ServeModel, 
 
 		_, err = b.inferenceServiceRepository.GetByID(*inferenceServiceID)
 		if err != nil {
-			return nil, fmt.Errorf("no InferenceService found for id %d: %w", *inferenceServiceID, api.ErrNotFound)
+			return nil, getByIDError("InferenceService", *inferenceServiceId, err)
 		}
 	}
 
@@ -86,7 +86,7 @@ func (b *ModelRegistryService) GetServeModelById(id string) (*openapi.ServeModel
 	}
 	serveModel, err := b.serveModelRepository.GetByID(convertedId)
 	if err != nil {
-		return nil, fmt.Errorf("no serve model found for id %s: %w", id, api.ErrNotFound)
+		return nil, getByIDError("serve model", id, err)
 	}
 
 	toReturn, err := b.mapper.MapToServeModel(serveModel)

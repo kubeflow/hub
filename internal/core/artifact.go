@@ -380,7 +380,7 @@ func (b *ModelRegistryService) getArtifact(id string) (*openapi.Artifact, error)
 
 	artifact, err := b.artifactRepository.GetByID(convertedId)
 	if err != nil {
-		return nil, fmt.Errorf("no artifact found for id %s: %w", id, api.ErrNotFound)
+		return nil, getByIDError("artifact", id, err)
 	}
 
 	if artifact.ModelArtifact != nil {

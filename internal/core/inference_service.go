@@ -39,7 +39,7 @@ func (b *ModelRegistryService) UpsertInferenceService(inferenceService *openapi.
 
 	_, err := b.GetServingEnvironmentById(inferenceService.ServingEnvironmentId)
 	if err != nil {
-		return nil, fmt.Errorf("no serving environment found for id %s: %w", inferenceService.ServingEnvironmentId, api.ErrNotFound)
+		return nil, err
 	}
 
 	if checkRegisteredModel {
@@ -91,7 +91,7 @@ func (b *ModelRegistryService) GetInferenceServiceById(id string) (*openapi.Infe
 
 	model, err := b.inferenceServiceRepository.GetByID(convertedId)
 	if err != nil {
-		return nil, fmt.Errorf("no InferenceService found for id %s: %w", id, api.ErrNotFound)
+		return nil, getByIDError("InferenceService", id, err)
 	}
 
 	toReturn, err := b.mapper.MapToInferenceService(model)

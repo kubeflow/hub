@@ -103,7 +103,7 @@ func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) GetByID(id int32
 
 	if err := r.config.DB.Where("id = ? AND type_id = ?", id, r.config.TypeID).First(&schemaEntity).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return zeroEntity, fmt.Errorf("%w: %v", r.config.NotFoundError, err)
+			return zeroEntity, fmt.Errorf("%w: %w", r.config.NotFoundError, err)
 		}
 		return zeroEntity, fmt.Errorf("error getting %s by id: %w", r.config.EntityName, err)
 	}
@@ -123,7 +123,7 @@ func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) GetByName(name s
 
 	if err := r.config.DB.Where("name = ? AND type_id = ?", name, r.config.TypeID).First(&schemaEntity).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return zeroEntity, fmt.Errorf("%w: %v", r.config.NotFoundError, err)
+			return zeroEntity, fmt.Errorf("%w: %w", r.config.NotFoundError, err)
 		}
 		return zeroEntity, fmt.Errorf("error getting %s by name: %w", r.config.EntityName, err)
 	}

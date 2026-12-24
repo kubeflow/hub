@@ -43,7 +43,7 @@ func (r *ArtifactRepositoryImpl) GetByID(id int32) (models.Artifact, error) {
 
 	if err := r.db.Where("id = ?", id).First(artifact).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return models.Artifact{}, fmt.Errorf("%w: %v", ErrArtifactNotFound, err)
+			return models.Artifact{}, fmt.Errorf("%w: %w", ErrArtifactNotFound, err)
 		}
 
 		return models.Artifact{}, fmt.Errorf("error getting artifact by id: %w", err)
