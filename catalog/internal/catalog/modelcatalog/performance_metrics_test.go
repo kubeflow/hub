@@ -2228,6 +2228,30 @@ func TestParseSecurityEvaluationFile(t *testing.T) {
 	})
 }
 
+// TestParseMetricsFiles_LongRecord verifies that a long record does not make the loader lose
+// the whole file.
+func TestParseMetricsFiles_LongRecord(t *testing.T) {
+	longValue := strings.Repeat("x", 200_000)
+	path := writeTempNDJSON(t, []string{
+		`{"id":"id-1","model_id":"m1"}`,
+		`{"id":"id-2","model_id":"m1","runtime_command":"` + longValue + `"}`,
+		`{"id":"id-3","model_id":"m1"}`,
+	})
+
+	evaluations, err := parseEvaluationFile(path)
+	require.NoError(t, err)
+	assert.Len(t, evaluations, 3)
+
+	performance, err := parsePerformanceFile(path)
+	require.NoError(t, err)
+	require.Len(t, performance, 3)
+	assert.Equal(t, longValue, performance[1].CustomProperties["runtime_command"])
+
+	security, err := parseSecurityEvaluationFile(path)
+	require.NoError(t, err)
+	assert.Len(t, security, 3)
+}
+
 // writeTempNDJSON writes lines to a temp file and returns its path.
 func writeTempNDJSON(t *testing.T, lines []string) string {
 	t.Helper()

@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -626,70 +628,47 @@ func processModelArtifactsBatch(dirPath string, modelID int32, modelName string,
 	return len(savedArtifacts), nil
 }
 
-// parseEvaluationFile reads and parses an evaluations.ndjson file
-func parseEvaluationFile(filePath string) ([]evaluationRecord, error) {
+// parseNDJSONFile reads a file with one JSON record per line, of any length. Records that are
+// not valid are skipped.
+func parseNDJSONFile[T any](filePath string) ([]T, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open evaluation file %s: %v", filePath, err)
+		return nil, fmt.Errorf("failed to open %s: %v", filePath, err)
 	}
 	defer file.Close()
 
-	scanner := bufio.NewScanner(file)
-	evaluationRecords := []evaluationRecord{}
+	reader := bufio.NewReader(file)
+	records := []T{}
 
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.TrimSpace(line) == "" {
-			continue
+	for {
+		line, readErr := reader.ReadBytes('\n')
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return nil, fmt.Errorf("error reading %s: %v", filePath, readErr)
 		}
 
-		var evalRecord evaluationRecord
-		if err := json.Unmarshal([]byte(line), &evalRecord); err != nil {
-			glog.Errorf("Failed to parse evaluation record: %v", err)
-			continue
+		if len(bytes.TrimSpace(line)) > 0 {
+			var record T
+			if err := json.Unmarshal(line, &record); err != nil {
+				glog.Errorf("Failed to parse a record of %s: %v", filePath, err)
+			} else {
+				records = append(records, record)
+			}
 		}
 
-		evaluationRecords = append(evaluationRecords, evalRecord)
+		if readErr != nil {
+			return records, nil
+		}
 	}
+}
 
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("error reading evaluation file: %v", err)
-	}
-
-	return evaluationRecords, nil
+// parseEvaluationFile reads and parses an evaluations.ndjson file
+func parseEvaluationFile(filePath string) ([]evaluationRecord, error) {
+	return parseNDJSONFile[evaluationRecord](filePath)
 }
 
 // parsePerformanceFile reads and parses a performance.ndjson file
 func parsePerformanceFile(filePath string) ([]performanceRecord, error) {
-	file, err := os.Open(filePath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to open performance file %s: %v", filePath, err)
-	}
-	defer file.Close()
-
-	scanner := bufio.NewScanner(file)
-	performanceRecords := []performanceRecord{}
-
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-
-		var perfRecord performanceRecord
-		if err := json.Unmarshal([]byte(line), &perfRecord); err != nil {
-			glog.Errorf("Failed to parse performance record: %v", err)
-			continue
-		}
-
-		performanceRecords = append(performanceRecords, perfRecord)
-	}
-
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("error reading performance file: %v", err)
-	}
-
-	return performanceRecords, nil
+	return parseNDJSONFile[performanceRecord](filePath)
 }
 
 // createAccuracyMetricsArtifact creates a single metrics artifact from all evaluation records
@@ -932,35 +911,7 @@ func createPerformanceArtifact(perfRecord performanceRecord, modelID int32, type
 
 // parseSecurityEvaluationFile reads and parses a security-evaluations.ndjson file
 func parseSecurityEvaluationFile(filePath string) ([]securityEvaluationRecord, error) {
-	file, err := os.Open(filePath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to open security evaluation file %s: %v", filePath, err)
-	}
-	defer file.Close()
-
-	scanner := bufio.NewScanner(file)
-	securityRecords := []securityEvaluationRecord{}
-
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-
-		var secRecord securityEvaluationRecord
-		if err := json.Unmarshal([]byte(line), &secRecord); err != nil {
-			glog.Errorf("Failed to parse security evaluation record: %v", err)
-			continue
-		}
-
-		securityRecords = append(securityRecords, secRecord)
-	}
-
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("error reading security evaluation file: %v", err)
-	}
-
-	return securityRecords, nil
+	return parseNDJSONFile[securityEvaluationRecord](filePath)
 }
 
 // createSecurityArtifact creates a metrics artifact from a security evaluation record
