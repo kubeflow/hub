@@ -554,7 +554,7 @@ func (b *ModelRegistryService) GetModelArtifactByInferenceService(inferenceServi
 		return nil, err
 	}
 
-	artifactList, err := b.GetArtifacts(openapi.ARTIFACTTYPEQUERYPARAM_MODEL_ARTIFACT, api.ListOptions{}, mv.Id)
+	artifactList, err := b.GetArtifacts(openapi.ARTIFACTTYPEQUERYPARAM_MODEL_ARTIFACT, api.ListOptions{PageSize: new(int32(1))}, mv.Id)
 	if err != nil {
 		return nil, err
 	}

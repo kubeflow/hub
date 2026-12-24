@@ -125,9 +125,8 @@ func (b *ModelRegistryService) GetModelVersionByInferenceService(inferenceServic
 		}
 	}
 	// modelVersionId: ID of the ModelVersion to serve. If it's unspecified, then the latest ModelVersion by creation order will be served.
-	orderByCreateTime := "CREATE_TIME"
-	sortOrderDesc := "DESC"
-	versions, err := b.GetModelVersions(api.ListOptions{OrderBy: &orderByCreateTime, SortOrder: &sortOrderDesc}, &registeredModelID)
+	// IDs follow this order, and unlike the creation times two versions never have the same one.
+	versions, err := b.GetModelVersions(api.ListOptions{PageSize: new(int32(1)), OrderBy: new("ID"), SortOrder: new("DESC")}, &registeredModelID)
 	if err != nil {
 		return nil, err
 	}
