@@ -115,10 +115,11 @@ func (e *EmbedMDMapper) MapFromParameter(parameter *openapi.Parameter, parentRes
 	})
 }
 
-func (e *EmbedMDMapper) MapFromDataSet(dataSet *openapi.DataSet) (models.DataSet, error) {
+func (e *EmbedMDMapper) MapFromDataSet(dataSet *openapi.DataSet, parentResourceId *string) (models.DataSet, error) {
 	return e.openAPIConverter.ConvertDataSet(&converter.OpenAPIModelWrapper[openapi.DataSet]{
-		TypeId: e.typesMap[defaults.DataSetTypeName],
-		Model:  dataSet,
+		TypeId:           e.typesMap[defaults.DataSetTypeName],
+		Model:            dataSet,
+		ParentResourceId: parentResourceId,
 	})
 }
 

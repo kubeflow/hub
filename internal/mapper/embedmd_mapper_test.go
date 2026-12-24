@@ -20,6 +20,7 @@ const (
 	testServingEnvironmentTypeId = int32(5)
 	testInferenceServiceTypeId   = int32(6)
 	testServeModelTypeId         = int32(7)
+	testDataSetTypeId            = int32(8)
 )
 
 var testTypesMap = map[string]int32{
@@ -30,6 +31,7 @@ var testTypesMap = map[string]int32{
 	defaults.ServingEnvironmentTypeName: testServingEnvironmentTypeId,
 	defaults.InferenceServiceTypeName:   testInferenceServiceTypeId,
 	defaults.ServeModelTypeName:         testServeModelTypeId,
+	defaults.DataSetTypeName:            testDataSetTypeId,
 }
 
 func setupEmbedMDMapper(t *testing.T) (*assert.Assertions, *mapper.EmbedMDMapper) {
@@ -334,6 +336,27 @@ func TestEmbedMDMapFromDocArtifact(t *testing.T) {
 		if attrs.ArtifactType != nil {
 			assertion.Equal("doc-artifact", *attrs.ArtifactType)
 		}
+	})
+}
+
+func TestEmbedMDMapFromDataSet(t *testing.T) {
+	assertion, mapper := setupEmbedMDMapper(t)
+
+	openAPIModel := &openapi.DataSet{Name: new("test-dataset")}
+
+	t.Run("with parent ID", func(t *testing.T) {
+		testParentId := "test-parent-456"
+		result, err := mapper.MapFromDataSet(openAPIModel, &testParentId)
+		assertion.Nil(err)
+		assertion.Equal(int32(testDataSetTypeId), *result.GetTypeID())
+		assertion.Equal("test-parent-456:test-dataset", *result.GetAttributes().Name)
+	})
+
+	t.Run("without parent ID (standalone)", func(t *testing.T) {
+		result, err := mapper.MapFromDataSet(openAPIModel, nil)
+		assertion.Nil(err)
+		assertion.Contains(*result.GetAttributes().Name, ":test-dataset")
+		assertion.Len(*result.GetAttributes().Name, 36+len(":test-dataset"))
 	})
 }
 
