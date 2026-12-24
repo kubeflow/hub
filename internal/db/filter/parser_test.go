@@ -288,6 +288,16 @@ func TestParseEscapedProperties(t *testing.T) {
 			input:    "`custom-metric` > 0.8",
 			expected: "custom-metric > 0.8",
 		},
+		{
+			name:     "Escaped property with a type",
+			input:    "`custom-metric`.double_value > 1",
+			expected: "custom-metric.double_value > 1",
+		},
+		{
+			name:     "Escaped property with a type in a complex expression",
+			input:    "`artifacts.custom-metric`.double_value > 1 AND `my.tag`.string_value IN (\"a\", \"b\")",
+			expected: "(artifacts.custom-metric.double_value > 1 AND my.tag.string_value IN [a b])",
+		},
 	}
 
 	for _, tt := range tests {
