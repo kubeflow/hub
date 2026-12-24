@@ -79,9 +79,10 @@ type Term struct {
 
 //nolint:govet
 type Comparison struct {
-	Left     *PropertyRef `@@`
-	Operator string       `@("=" | "!=" | "<>" | ">=" | "<=" | ">" | "<" | "LIKE" | "ILIKE" | "IN")`
-	Right    *Value       `@@`
+	Tokens   []lexer.Token // filled by the parser
+	Left     *PropertyRef  `@@`
+	Operator string        `@("=" | "!=" | "<>" | ">=" | "<=" | ">" | "<" | "LIKE" | "ILIKE" | "IN")`
+	Right    *Value        `@@`
 }
 
 //nolint:govet
