@@ -1,13 +1,17 @@
 package cmd
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"os/signal"
 	"reflect"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -37,6 +41,9 @@ type ProxyConfig struct {
 const (
 	// datastoreUnavailableMessage is the message returned when the datastore service is down or unavailable.
 	datastoreUnavailableMessage = "Datastore service is down or unavailable. Please check that the database is reachable and try again later."
+
+	// shutdownTimeout is how long the running requests can still take when the server stops.
+	shutdownTimeout = 10 * time.Second
 )
 
 var (
@@ -115,7 +122,33 @@ func parseReadOnlyMode(raw string) (bool, error) {
 	return readOnly, nil
 }
 
+// listenAndServe runs the server until ctx is done, then waits for the running requests.
+func listenAndServe(ctx context.Context, server *http.Server) error {
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		<-ctx.Done()
+
+		glog.Info("Shutting down proxy server...")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			glog.Errorf("proxy server shutdown error: %v", err)
+		}
+	}()
+
+	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+
+	<-stopped
+	return nil
+}
+
 func runProxyServer(cmd *cobra.Command, args []string) error {
+	ctx, stopSignals := signal.NotifyContext(cmd.Context(), syscall.SIGTERM, syscall.SIGINT)
+	defer stopSignals()
+
 	readOnly, err := parseReadOnlyMode(os.Getenv("MR_READ_ONLY"))
 	if err != nil {
 		return err
@@ -244,14 +277,18 @@ func runProxyServer(cmd *cobra.Command, args []string) error {
 
 		glog.Infof("Proxy server started at %s:%v", cfg.Hostname, cfg.Port)
 
-		err := http.ListenAndServe(fmt.Sprintf("%s:%d", cfg.Hostname, cfg.Port), mainHandler)
+		err := listenAndServe(ctx, &http.Server{
+			Addr:    fmt.Sprintf("%s:%d", cfg.Hostname, cfg.Port),
+			Handler: mainHandler,
+		})
 		if err != nil {
-			errChan <- fmt.Errorf("error starting proxy server: %w", err)
+			err = fmt.Errorf("error starting proxy server: %w", err)
 		}
+		errChan <- err
 	}()
 
-	// Wait for either the Datastore server connection or the proxy server to return an error
-	// or for both to finish successfully.
+	// Wait for either the Datastore server connection or the proxy server to return an error,
+	// or for the proxy server to stop.
 	return <-errChan
 }
 
