@@ -17,6 +17,9 @@ import (
 	"gorm.io/gorm"
 )
 
+// maxMetricHistoryNameAttempts bounds the search for a free metric history name.
+const maxMetricHistoryNameAttempts = 100
+
 func (b *ModelRegistryService) UpsertExperimentRun(experimentRun *openapi.ExperimentRun, experimentId *string) (*openapi.ExperimentRun, error) {
 	if experimentRun == nil {
 		return nil, fmt.Errorf("invalid experiment run pointer, can't upsert nil: %w", api.ErrBadRequest)
@@ -351,13 +354,14 @@ func (b *ModelRegistryService) InsertMetricHistory(metric *openapi.Metric, exper
 	// Create a copy of the metric for history
 	metricHistory := *metric
 
-	// Generate a unique name with the metric last update time since epoch to avoid duplicates
-	timestamp := metric.LastUpdateTimeSinceEpoch
-	if timestamp == nil {
-		// fallback to the current time if the last update time since epoch is not set
-		timestamp = new(strconv.FormatInt(time.Now().UnixMilli(), 10))
+	// The name ends with the last update time of the metric, to be unique in the run
+	timestamp := time.Now().UnixMilli()
+	if metric.LastUpdateTimeSinceEpoch != nil {
+		timestamp, err = strconv.ParseInt(*metric.LastUpdateTimeSinceEpoch, 10, 64)
+		if err != nil {
+			return fmt.Errorf("invalid last update time of metric %s: %w", *metric.Name, api.ErrBadRequest)
+		}
 	}
-	metricHistory.Name = apiutils.StrPtr(fmt.Sprintf("%s:%s__%s", experimentRunId, *metric.Name, *timestamp))
 
 	// Set the ID to nil to create a new artifact
 	metricHistory.Id = nil
@@ -385,7 +389,6 @@ func (b *ModelRegistryService) InsertMetricHistory(metric *openapi.Metric, exper
 	metricHistoryEntity := &models.MetricHistoryImpl{
 		TypeID: new(int32(metricHistoryTypeID)),
 		Attributes: &models.MetricHistoryAttributes{
-			Name:         metricHistory.Name,
 			URI:          nil, // Metric doesn't have URI field
 			State:        (*string)(metricHistory.State),
 			ArtifactType: apiutils.StrPtr(models.MetricHistoryType),
@@ -409,8 +412,16 @@ func (b *ModelRegistryService) InsertMetricHistory(metric *openapi.Metric, exper
 		metricHistoryEntity.CustomProperties = customProps
 	}
 
-	// Save the metric history
-	_, err = b.metricHistoryRepository.Save(metricHistoryEntity, &experimentRunIdInt32)
+	// Save the metric history. Concurrent requests can log the same metric in the same
+	// millisecond: the later ones take the next free name instead of losing their value.
+	for range maxMetricHistoryNameAttempts {
+		metricHistoryEntity.Attributes.Name = apiutils.StrPtr(fmt.Sprintf("%s:%s__%d", experimentRunId, *metric.Name, timestamp))
+		_, err = b.metricHistoryRepository.Save(metricHistoryEntity, &experimentRunIdInt32)
+		if !errors.Is(err, gorm.ErrDuplicatedKey) {
+			break
+		}
+		timestamp++
+	}
 	if err != nil {
 		return fmt.Errorf("failed to insert metric history: %w", err)
 	}

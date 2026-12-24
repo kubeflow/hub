@@ -899,3 +899,34 @@ func TestGetExperimentRunMetricHistoryExperimentFields(t *testing.T) {
 	assert.NotNil(t, filteredMetric.CustomProperties, "filtered metric customProperties should not be nil")
 	assert.Empty(t, filteredMetric.CustomProperties, "filtered metric customProperties should be empty")
 }
+
+func TestInsertMetricHistorySameMillisecond(t *testing.T) {
+	service, cleanup := SetupModelRegistryService(t)
+	defer cleanup()
+
+	savedExperiment, err := service.UpsertExperiment(&openapi.Experiment{Name: "test-experiment-same-ms"})
+	require.NoError(t, err)
+	savedExperimentRun, err := service.UpsertExperimentRun(&openapi.ExperimentRun{Name: new("test-experiment-run-same-ms")}, savedExperiment.Id)
+	require.NoError(t, err)
+
+	// The workers of a distributed training can log the same metric at the same time.
+	for step := range int64(3) {
+		err := service.InsertMetricHistory(&openapi.Metric{
+			Name:                     new("loss"),
+			Value:                    new(1.0 / float64(step+1)),
+			Step:                     new(step),
+			LastUpdateTimeSinceEpoch: new("1734567890123"),
+		}, *savedExperimentRun.Id)
+		require.NoError(t, err)
+	}
+
+	history, err := service.GetExperimentRunMetricHistory(new("loss"), nil, api.ListOptions{}, savedExperimentRun.Id)
+	require.NoError(t, err)
+
+	steps := []int64{}
+	for _, metric := range history.Items {
+		assert.Equal(t, "loss", *metric.Name)
+		steps = append(steps, *metric.Step)
+	}
+	assert.ElementsMatch(t, []int64{0, 1, 2}, steps, "every point should be in the history")
+}
