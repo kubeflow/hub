@@ -272,6 +272,7 @@ func (ml *MCPLoader) loadServersFromProvider(ctx context.Context, cancel context
 	recordChan := provider.Servers(ctx)
 
 	validServerNames := mapset.NewSet[string]()
+	validServerVersions := mapset.NewSet[string]()
 	var failedServers []string
 	successCount := 0
 
@@ -289,8 +290,14 @@ func (ml *MCPLoader) loadServersFromProvider(ctx context.Context, cancel context
 		// data until the error is fixed.
 		completeFailure := validServerNames.Cardinality() == 0 && len(failedServers) > 0
 		if !completeFailure {
+			// A failed record may stand for any stored version of its server,
+			// so versions are only compared when the whole batch loaded.
+			versions := validServerVersions
+			if len(failedServers) > 0 {
+				versions = nil
+			}
 			ml.state.TrackWrite()
-			err := ml.removeOrphanedServersFromSource(sourceID, validServerNames)
+			err := ml.removeOrphanedServersFromSource(sourceID, validServerNames, versions)
 			ml.state.WriteComplete()
 			if err != nil {
 				glog.Warningf("Failed to remove orphaned servers from source %s: %v", sourceID, err)
@@ -330,6 +337,7 @@ func (ml *MCPLoader) loadServersFromProvider(ctx context.Context, cancel context
 			finalizeBatch()
 			releaseInitialBatch() // signal that the initial batch of writes is done
 			validServerNames = mapset.NewSet[string]()
+			validServerVersions = mapset.NewSet[string]()
 			failedServers = nil
 			successCount = 0
 			continue
@@ -359,6 +367,8 @@ func (ml *MCPLoader) loadServersFromProvider(ctx context.Context, cancel context
 
 		if serverName != "" {
 			validServerNames.Add(serverName)
+			// Must be read before saving, which renames the server to name@version.
+			validServerVersions.Add(serverVersionKey(record.Server))
 		}
 
 		if err := ml.updateDatabase(record); err != nil {
@@ -547,8 +557,22 @@ func (ml *MCPLoader) removeServersFromMissingSources(enabledSourceIDs, allSource
 	return nil
 }
 
-// removeOrphanedServersFromSource removes servers that are no longer in the source
-func (ml *MCPLoader) removeOrphanedServersFromSource(sourceID string, validServerNames mapset.Set[string]) error {
+// serverVersionKey identifies a server by name and, if it has one, version.
+func serverVersionKey(server models.MCPServer) string {
+	key := *server.GetAttributes().Name
+	if props := server.GetProperties(); props != nil {
+		for _, prop := range *props {
+			if prop.Name == "version" && prop.StringValue != nil && *prop.StringValue != "" {
+				return key + "@" + *prop.StringValue
+			}
+		}
+	}
+	return key
+}
+
+// removeOrphanedServersFromSource removes servers that are no longer in the source.
+// A nil validServerVersions keeps every version of a valid name.
+func (ml *MCPLoader) removeOrphanedServersFromSource(sourceID string, validServerNames, validServerVersions mapset.Set[string]) error {
 	// Get all servers from this source
 	listOptions := models.MCPServerListOptions{
 		SourceIDs: &[]string{sourceID},
@@ -570,8 +594,9 @@ func (ml *MCPLoader) removeOrphanedServersFromSource(sourceID string, validServe
 			continue
 		}
 
-		if !validServerNames.Contains(*attrs.Name) {
-			glog.Infof("Removing orphaned MCP server: %s (source: %s)", *attrs.Name, sourceID)
+		if !validServerNames.Contains(*attrs.Name) ||
+			(validServerVersions != nil && !validServerVersions.Contains(serverVersionKey(server))) {
+			glog.Infof("Removing orphaned MCP server: %s (source: %s)", serverVersionKey(server), sourceID)
 			if server.GetID() != nil {
 				if err := ml.services.MCPServerToolRepository.DeleteByParentID(*server.GetID()); err != nil {
 					glog.Errorf("Error deleting tools for server %s: %v", *attrs.Name, err)

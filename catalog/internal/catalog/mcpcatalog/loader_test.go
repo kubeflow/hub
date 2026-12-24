@@ -2,8 +2,10 @@ package mcpcatalog
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,8 +13,10 @@ import (
 	"github.com/kubeflow/hub/catalog/internal/catalog/basecatalog"
 	mcpmodels "github.com/kubeflow/hub/catalog/internal/catalog/mcpcatalog/models"
 	mcpcatalogservice "github.com/kubeflow/hub/catalog/internal/catalog/mcpcatalog/service"
+	sharedmodels "github.com/kubeflow/hub/catalog/internal/db/models"
 	"github.com/kubeflow/hub/catalog/internal/db/service"
 	"github.com/kubeflow/hub/catalog/internal/testhelpers"
+	mrmodels "github.com/kubeflow/hub/internal/platform/db/entity"
 	"github.com/kubeflow/hub/internal/testutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1172,4 +1176,176 @@ func TestMCPLoaderFileWatchReload(t *testing.T) {
 		}
 		return true
 	}, 15*time.Second, 100*time.Millisecond, "orphaned server from previous load should be removed")
+}
+
+// memoryMCPServerRepo keeps servers in memory and, like the real repository,
+// renames a saved server to name@version and lists it under its base name.
+type memoryMCPServerRepo struct {
+	mcpmodels.MCPServerRepository
+	rows     map[int32]string // id -> name@version
+	nextID   int32
+	failSave string
+	deleted  []string
+}
+
+func (r *memoryMCPServerRepo) Save(server mcpmodels.MCPServer) (mcpmodels.MCPServer, error) {
+	name := *server.GetAttributes().Name
+	for _, prop := range *server.GetProperties() {
+		if prop.Name == "version" {
+			name += "@" + *prop.StringValue
+		}
+	}
+	if name == r.failSave {
+		return nil, errors.New("save failed")
+	}
+	server.GetAttributes().Name = &name
+
+	for id, existing := range r.rows {
+		if existing == name {
+			return &mcpmodels.MCPServerImpl{ID: &id, Attributes: server.GetAttributes()}, nil
+		}
+	}
+	r.nextID++
+	id := r.nextID
+	r.rows[id] = name
+	return &mcpmodels.MCPServerImpl{ID: &id, Attributes: server.GetAttributes()}, nil
+}
+
+func (r *memoryMCPServerRepo) List(mcpmodels.MCPServerListOptions) (*mrmodels.ListWrapper[mcpmodels.MCPServer], error) {
+	list := &mrmodels.ListWrapper[mcpmodels.MCPServer]{}
+	for id, row := range r.rows {
+		name, version, versioned := strings.Cut(row, "@")
+		properties := []mrmodels.Properties{}
+		if versioned {
+			properties = append(properties, mrmodels.NewStringProperty("version", version, false))
+		}
+		list.Items = append(list.Items, &mcpmodels.MCPServerImpl{
+			ID:         &id,
+			Attributes: &mcpmodels.MCPServerAttributes{Name: &name},
+			Properties: &properties,
+		})
+	}
+	return list, nil
+}
+
+func (r *memoryMCPServerRepo) DeleteByID(id int32) error {
+	r.deleted = append(r.deleted, r.rows[id])
+	delete(r.rows, id)
+	return nil
+}
+
+type noopMCPServerToolRepo struct {
+	mcpmodels.MCPServerToolRepository
+}
+
+func (noopMCPServerToolRepo) DeleteByParentID(int32) error { return nil }
+
+type noopSourceRepo struct {
+	sharedmodels.CatalogSourceRepository
+}
+
+func (noopSourceRepo) Save(source sharedmodels.CatalogSource) (sharedmodels.CatalogSource, error) {
+	return source, nil
+}
+
+type recordsProvider []MCPServerProviderRecord
+
+func (p recordsProvider) Servers(context.Context) <-chan MCPServerProviderRecord {
+	ch := make(chan MCPServerProviderRecord, len(p))
+	for _, record := range p {
+		ch <- record
+	}
+	close(ch)
+	return ch
+}
+
+func TestMCPLoaderRemoveOrphanedVersions(t *testing.T) {
+	// server builds a provider record from "name" or "name@version".
+	server := func(id string) MCPServerProviderRecord {
+		name, version, versioned := strings.Cut(id, "@")
+		ys := yamlMCPServer{Name: name}
+		if versioned {
+			ys.Version = &version
+		}
+		return ys.ToMCPServerProviderRecord()
+	}
+	var endOfBatch MCPServerProviderRecord
+	invalid := MCPServerProviderRecord{Error: errors.New("invalid server")}
+
+	tests := []struct {
+		name     string
+		stored   []string
+		records  []MCPServerProviderRecord
+		failSave string
+		deleted  []string
+	}{
+		{
+			name:    "version removed from the source",
+			stored:  []string{"x@1", "x@2", "y"},
+			records: []MCPServerProviderRecord{server("x@2"), server("y"), endOfBatch},
+			deleted: []string{"x@1"},
+		},
+		{
+			name:    "version added to an unversioned server",
+			stored:  []string{"x"},
+			records: []MCPServerProviderRecord{server("x@1"), endOfBatch},
+			deleted: []string{"x"},
+		},
+		{
+			name:    "removed in a later batch",
+			stored:  []string{"x@1", "x@2"},
+			records: []MCPServerProviderRecord{server("x@1"), server("x@2"), endOfBatch, server("x@2"), endOfBatch},
+			deleted: []string{"x@1"},
+		},
+		{
+			name:    "all versions still in the source",
+			stored:  []string{"x@1", "x@2", "y", "gone@1"},
+			records: []MCPServerProviderRecord{server("x@1"), server("x@2"), server("y"), endOfBatch},
+			deleted: []string{"gone@1"},
+		},
+		{
+			name:    "server removed while another record fails to load",
+			stored:  []string{"x@1", "gone@1"},
+			records: []MCPServerProviderRecord{server("x@1"), invalid, endOfBatch},
+			deleted: []string{"gone@1"},
+		},
+		{
+			name:     "new version fails to save",
+			stored:   []string{"x@1"},
+			records:  []MCPServerProviderRecord{server("x@2"), server("y"), endOfBatch},
+			failSave: "x@2",
+		},
+		{
+			name:    "a version fails to load",
+			stored:  []string{"x@1", "x@2"},
+			records: []MCPServerProviderRecord{server("x@1"), invalid, endOfBatch},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &memoryMCPServerRepo{rows: map[int32]string{}, failSave: tt.failSave}
+			for _, row := range tt.stored {
+				repo.nextID++
+				repo.rows[repo.nextID] = row
+			}
+
+			baseLoader := basecatalog.NewBaseLoader(nil)
+			baseLoader.SetLeader(true)
+			loader := NewMCPLoaderWithState(Services{
+				MCPServerRepository:     repo,
+				MCPServerToolRepository: noopMCPServerToolRepo{},
+				CatalogSourceRepository: noopSourceRepo{},
+			}, baseLoader)
+
+			filter, err := NewServerFilter(nil, nil)
+			require.NoError(t, err)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			baseLoader.TrackWrite()
+			loader.loadServersFromProvider(ctx, cancel, "source", recordsProvider(tt.records), filter)
+
+			assert.ElementsMatch(t, tt.deleted, repo.deleted)
+		})
+	}
 }
