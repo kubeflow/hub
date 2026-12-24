@@ -466,6 +466,69 @@ func TestConfigurableRecommendataion(t *testing.T) {
 	}
 }
 
+// TestRecommendationWithWholeNumberValues verifies that latency and RPS stored
+// as integers are read the same way as doubles.
+func TestRecommendationWithWholeNumberValues(t *testing.T) {
+	integer := func(name string, v int32) dbmodels.Properties { return dbmodels.NewIntProperty(name, v, true) }
+	double := func(name string, v int32) dbmodels.Properties {
+		return dbmodels.NewDoubleProperty(name, float64(v), true)
+	}
+
+	for name, number := range map[string]func(string, int32) dbmodels.Properties{"integer": integer, "double": double} {
+		t.Run(name, func(t *testing.T) {
+			artifactRepo, modelRepo := &mockPerfArtifactRepo{}, &mockPerfModelRepo{}
+			service := NewPerformanceArtifactService(artifactRepo, modelRepo)
+
+			artifact := func(id, latency, rps int32) sharedmodels.CatalogMetricsArtifact {
+				a := &dbmodels.BaseEntity[models.CatalogMetricsArtifactAttributes]{
+					Attributes: &models.CatalogMetricsArtifactAttributes{MetricsType: models.MetricsTypePerformance},
+					CustomProperties: &[]dbmodels.Properties{
+						number("ttft_p90", latency),
+						number("requests_per_second", rps),
+						dbmodels.NewIntProperty("hardware_count", 1, true),
+						dbmodels.NewStringProperty("hardware_type", "gpu", true),
+					},
+				}
+				a.SetID(id)
+				return a
+			}
+
+			result := service.processArtifacts(
+				[]sharedmodels.CatalogMetricsArtifact{artifact(1, 500, 1), artifact(2, 20, 25)},
+				PerformanceArtifactParams{
+					TargetRPS:             100,
+					Recommendations:       true,
+					RPSProperty:           "requests_per_second",
+					LatencyProperty:       "ttft_p90",
+					HardwareCountProperty: "hardware_count",
+					HardwareTypeProperty:  "hardware_type",
+				})
+
+			require.Len(t, result, 1)
+			assert.Equal(t, int32(2), *result[0].GetID())
+			assert.Equal(t, int32(4), service.extractCustomPropertiesIntValue(result[0].GetCustomProperties(), "replicas", 0))
+
+			modelRepo.On("GetByName", "test-model").Return(&dbmodels.BaseEntity[models.CatalogModelAttributes]{ID: new(int32(42))}, nil)
+			artifactRepo.On("List", mock.AnythingOfType("models.CatalogArtifactListOptions")).
+				Return(&dbmodels.ListWrapper[sharedmodels.CatalogArtifact]{Items: []sharedmodels.CatalogArtifact{
+					{CatalogMetricsArtifact: artifact(1, 500, 1)}, {CatalogMetricsArtifact: artifact(2, 20, 25)},
+				}}, nil)
+			minLatency, err := service.GetMinimumRecommendedLatency(context.Background(), "test-model", "", ParetoFilteringParams{}, "")
+			require.NoError(t, err)
+			require.NotNil(t, minLatency)
+			assert.Equal(t, 20.0, *minLatency)
+		})
+	}
+
+	t.Run("double wins over integer", func(t *testing.T) {
+		service := NewPerformanceArtifactService(nil, nil)
+		prop := dbmodels.NewDoubleProperty("ttft_p90", 1.5, true)
+		prop.IntValue = new(int32(7))
+
+		assert.Equal(t, 1.5, service.extractCustomPropertiesDoubleValue(&[]dbmodels.Properties{prop}, "ttft_p90", 0))
+	})
+}
+
 func TestPerformanceArtifactService_RecommendationData(t *testing.T) {
 	tests := []struct {
 		name         string
