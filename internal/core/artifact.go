@@ -41,6 +41,18 @@ func ensureArtifactName(artifact *openapi.Artifact) {
 }
 
 func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parentResourceId *string) (*openapi.Artifact, error) {
+	result, err := b.tryUpsertArtifact(artifact, parentResourceId)
+
+	// Logging a metric or a parameter that its parent already has updates it. When another
+	// request creates it after our lookup, the save conflicts: the second try finds it.
+	if errors.Is(err, api.ErrConflict) && parentResourceId != nil && (artifact.Metric != nil || artifact.Parameter != nil) {
+		return b.tryUpsertArtifact(artifact, parentResourceId)
+	}
+
+	return result, err
+}
+
+func (b *ModelRegistryService) tryUpsertArtifact(artifact *openapi.Artifact, parentResourceId *string) (*openapi.Artifact, error) {
 	var parentResourceIDPtr *int32
 
 	artToReturn := &openapi.Artifact{}
