@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"math"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	cont_mysql "github.com/testcontainers/testcontainers-go/modules/mysql"
+	"gorm.io/gorm"
 )
 
 func TestMySQLDBConnector_Connect_Insecure(t *testing.T) {
@@ -481,4 +483,68 @@ func generateTestCertificates(t *testing.T, tempDir string) (caCertPath, caKeyPa
 	require.NoError(t, err)
 
 	return caCertPath, caKeyPath, serverCertPath, serverKeyPath, clientCertPath, clientKeyPath
+}
+
+func TestMySQLDBConnector_InterpolatesParams(t *testing.T) {
+	connect := func(t *testing.T, dsn string) *gorm.DB {
+		db, err := mysql.NewMySQLDBConnector(dsn, &_tls.TLSConfig{}).WithMaxRetries(1).Connect()
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			sqlDB, err := db.DB()
+			require.NoError(t, err)
+			sqlDB.Close() //nolint:errcheck
+		})
+		return db
+	}
+	preparedStatements := func(t *testing.T, db *gorm.DB) int {
+		var status struct{ Value int }
+		require.NoError(t, db.Raw("SHOW GLOBAL STATUS LIKE 'Com_stmt_prepare'").Scan(&status).Error)
+		return status.Value
+	}
+	query := func(t *testing.T, db *gorm.DB) {
+		var value int
+		require.NoError(t, db.Raw("SELECT ? + ?", 1, 2).Scan(&value).Error)
+		assert.Equal(t, 3, value)
+	}
+
+	t.Run("a query with arguments does not prepare a statement", func(t *testing.T) {
+		db := connect(t, testutils.GetSharedMySQLDSN(t))
+		before := preparedStatements(t, db)
+		query(t, db)
+		assert.Equal(t, before, preparedStatements(t, db))
+	})
+
+	t.Run("the DSN can disable it", func(t *testing.T) {
+		db := connect(t, testutils.GetSharedMySQLDSN(t)+"?interpolateParams=false")
+		before := preparedStatements(t, db)
+		query(t, db)
+		assert.Equal(t, before+1, preparedStatements(t, db))
+	})
+
+	t.Run("a charset without safe escaping keeps prepared statements", func(t *testing.T) {
+		db := connect(t, testutils.GetSharedMySQLDSN(t)+"?charset=gbk")
+		before := preparedStatements(t, db)
+		query(t, db)
+		assert.Equal(t, before+1, preparedStatements(t, db))
+	})
+
+	t.Run("arguments are escaped", func(t *testing.T) {
+		db := connect(t, testutils.GetSharedMySQLDSN(t))
+		for _, text := range []string{`it's`, `"quoted"`, `back\slash`, `\' OR 1=1 -- `, "line\nbreak", "nul\x00byte", "é 日本 🚀", "?"} {
+			var value string
+			require.NoError(t, db.Raw("SELECT ?", text).Scan(&value).Error)
+			assert.Equal(t, text, value)
+		}
+
+		binary := []byte{0x00, 0x27, 0x5c, 0xff, 0x80}
+		var value []byte
+		require.NoError(t, db.Raw("SELECT ?", binary).Row().Scan(&value))
+		assert.Equal(t, binary, value)
+
+		for _, number := range []float64{0.1, 1.0 / 3, 5e-324, math.MaxFloat64, -2.5e-9} {
+			var value float64
+			require.NoError(t, db.Raw("SELECT CAST(? AS DOUBLE)", number).Scan(&value).Error)
+			assert.Equal(t, number, value)
+		}
+	})
 }
