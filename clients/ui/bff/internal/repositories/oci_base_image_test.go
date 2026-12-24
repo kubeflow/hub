@@ -66,6 +66,7 @@ func TestOCIBaseImageCreateAndRetry(t *testing.T) {
 			assertEnv()
 			oldJob := client.createdJob.DeepCopy()
 			oldJob.Status.Failed = 1
+			oldJob.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: corev1.ConditionTrue}}
 			client.jobsByNamespace = map[string]map[string]*batchv1.Job{"jobs": {"upload": oldJob}}
 			secretName := oldJob.Annotations["modelregistry.kubeflow.org/dest-secret"]
 			client.secretsByNamespace = map[string]map[string]*corev1.Secret{"jobs": {secretName: {Data: map[string][]byte{".dockerconfigjson": []byte(`{"auths":{}}`)}}}}

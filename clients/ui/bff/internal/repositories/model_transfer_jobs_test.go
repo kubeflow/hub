@@ -370,7 +370,8 @@ func TestGetAllModelTransferJobs_TerminatedNonZeroExitCodeOverridesStatusAndMess
 	repo := NewModelRegistryRepository()
 
 	jobStatus := batchv1.JobStatus{
-		Active: 1, // initial status: Running
+		Active:     1, // initial status: Running
+		Conditions: []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: corev1.ConditionTrue}},
 	}
 	containerState := corev1.ContainerState{
 		Terminated: &corev1.ContainerStateTerminated{
@@ -396,7 +397,8 @@ func TestGetAllModelTransferJobs_AlreadyFailedJobGetsTerminationMessage(t *testi
 	repo := NewModelRegistryRepository()
 
 	jobStatus := batchv1.JobStatus{
-		Failed: 1, // K8s Job controller already marked it failed
+		Failed:     1, // K8s Job controller already marked it failed
+		Conditions: []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: corev1.ConditionTrue}},
 	}
 	containerState := corev1.ContainerState{
 		Terminated: &corev1.ContainerStateTerminated{
@@ -1385,3 +1387,86 @@ var _ = Describe("resolveAsyncUploadImage", func() {
 		})
 	})
 })
+
+func TestGetAllModelTransferJobs_PodAttemptsWithinBackoffLimit(t *testing.T) {
+	repo := NewModelRegistryRepository()
+
+	failedCondition := []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: corev1.ConditionTrue}}
+	crashed := corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1, Message: "connection reset"}}
+	finished := corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 0}}
+	running := corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}
+	stuck := corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff", Message: "no such image"}}
+
+	cases := []struct {
+		name       string
+		jobStatus  batchv1.JobStatus
+		pods       []corev1.ContainerState
+		wantStatus models.ModelTransferJobStatus
+		wantError  string
+	}{
+		{"next pod running", batchv1.JobStatus{Failed: 1, Active: 1}, []corev1.ContainerState{crashed, running},
+			models.ModelTransferJobStatusRunning, ""},
+		{"between two pods", batchv1.JobStatus{Failed: 1}, []corev1.ContainerState{crashed},
+			models.ModelTransferJobStatusRunning, ""},
+		{"pod exited but not yet counted", batchv1.JobStatus{Active: 1}, []corev1.ContainerState{crashed},
+			models.ModelTransferJobStatusRunning, ""},
+		{"later pod succeeded", batchv1.JobStatus{Failed: 1, Succeeded: 1}, []corev1.ContainerState{crashed, finished},
+			models.ModelTransferJobStatusCompleted, ""},
+		{"out of retries", batchv1.JobStatus{Failed: 4, Conditions: failedCondition}, []corev1.ContainerState{crashed},
+			models.ModelTransferJobStatusFailed, "Container exited with code 1: connection reset"},
+		{"next pod cannot start", batchv1.JobStatus{Failed: 1, Active: 1}, []corev1.ContainerState{crashed, stuck},
+			models.ModelTransferJobStatusFailed, "ImagePullBackOff: no such image"},
+		{"next pod cannot start, listed first", batchv1.JobStatus{Failed: 1, Active: 1}, []corev1.ContainerState{stuck, crashed},
+			models.ModelTransferJobStatusFailed, "ImagePullBackOff: no such image"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			client := buildSingleJobFixture("job-attempts", tc.jobStatus, tc.pods[0])
+			pods := client.podsByNamespace["kubeflow"]
+			for _, state := range tc.pods[1:] {
+				pod := pods.Items[0].DeepCopy()
+				pod.Status.ContainerStatuses[0].State = state
+				pods.Items = append(pods.Items, *pod)
+			}
+
+			job := mustGetSingleJob(t, repo, client, "kubeflow", "model-registry-id")
+			if job.Status != tc.wantStatus || job.ErrorMessage != tc.wantError {
+				t.Fatalf("got status %s error %q, want %s %q", job.Status, job.ErrorMessage, tc.wantStatus, tc.wantError)
+			}
+		})
+	}
+}
+
+func TestUpdateModelTransferJobRetryNeedsFailedCondition(t *testing.T) {
+	repo := NewModelRegistryRepository()
+
+	for _, tc := range []struct {
+		name      string
+		status    batchv1.JobStatus
+		wantRetry bool
+	}{
+		{"next pod running", batchv1.JobStatus{Failed: 1, Active: 1}, false},
+		{"between two pods", batchv1.JobStatus{Failed: 1}, false},
+		{"out of retries", batchv1.JobStatus{Failed: 4, Conditions: []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: corev1.ConditionTrue}}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &fakeKubernetesClient{jobsByNamespace: map[string]map[string]*batchv1.Job{"kubeflow": {"old": {
+				ObjectMeta: metav1.ObjectMeta{Name: "old", Namespace: "kubeflow",
+					Labels: map[string]string{"modelregistry.kubeflow.org/model-registry-name": "mr"}},
+				Status: tc.status,
+			}}}}
+
+			_, err := repo.UpdateModelTransferJob(testContext(), client, "kubeflow", "old",
+				models.ModelTransferJob{Name: "new", Namespace: "kubeflow"}, false, "mr", false, "pod", nil)
+			// the bare job has no annotations, so an accepted retry fails just after the gate
+			want := "retry is only allowed for failed jobs"
+			if tc.wantRetry {
+				want = "old job missing required annotation"
+			}
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("expected %q, got %v", want, err)
+			}
+		})
+	}
+}
