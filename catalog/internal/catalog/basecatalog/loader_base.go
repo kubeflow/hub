@@ -29,8 +29,13 @@ type BaseLoader struct {
 
 	// Leader state management
 	leaderMu sync.RWMutex
-	isLeader bool           // true when in leader mode
-	writesWG sync.WaitGroup // tracks number of database write operations in progress
+	isLeader bool // true when in leader mode
+
+	// Inflight write tracking. Not a WaitGroup: it panics when a write starts right after
+	// the last one ended, before the goroutines that waited for it have returned.
+	writesMu   sync.Mutex
+	writes     int           // number of database write operations in progress
+	writesDone chan struct{} // closed while writes is zero
 
 	// File watcher state
 	watchersMu      sync.Mutex
@@ -44,8 +49,12 @@ type BaseLoader struct {
 
 // NewBaseLoader creates a new BaseLoader with the given config paths
 func NewBaseLoader(paths []string) *BaseLoader {
+	writesDone := make(chan struct{})
+	close(writesDone)
+
 	return &BaseLoader{
-		paths: paths,
+		paths:      paths,
+		writesDone: writesDone,
 	}
 }
 
@@ -73,13 +82,23 @@ func (bl *BaseLoader) ShouldWriteDatabase() bool {
 // TrackWrite increments the inflight write counter.
 // Should be called before starting a database write operation.
 func (bl *BaseLoader) TrackWrite() {
-	bl.writesWG.Add(1)
+	bl.writesMu.Lock()
+	defer bl.writesMu.Unlock()
+	if bl.writes == 0 {
+		bl.writesDone = make(chan struct{})
+	}
+	bl.writes++
 }
 
 // WriteComplete decrements the inflight write counter.
 // Should be called after completing a database write operation.
 func (bl *BaseLoader) WriteComplete() {
-	bl.writesWG.Done()
+	bl.writesMu.Lock()
+	defer bl.writesMu.Unlock()
+	bl.writes--
+	if bl.writes == 0 {
+		close(bl.writesDone)
+	}
 }
 
 // WaitForInflightWrites waits for all inflight database writes to complete
@@ -87,11 +106,9 @@ func (bl *BaseLoader) WriteComplete() {
 func (bl *BaseLoader) WaitForInflightWrites(timeout time.Duration) {
 	glog.Info("Waiting for inflight writes to complete...")
 
-	done := make(chan struct{})
-	go func() {
-		bl.writesWG.Wait()
-		close(done)
-	}()
+	bl.writesMu.Lock()
+	done := bl.writesDone
+	bl.writesMu.Unlock()
 
 	select {
 	case <-done:
