@@ -343,6 +343,59 @@ func TestParseILIKEOperator(t *testing.T) {
 	}
 }
 
+func TestParseKeywordsInAnyCase(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "and, or",
+			input:    `name = "a" or name = "b" and Version = 1`,
+			expected: "(name = a OR (name = b AND Version = 1))",
+		},
+		{
+			name:     "like",
+			input:    `name like "%test%"`,
+			expected: "name LIKE %test%",
+		},
+		{
+			name:     "ilike",
+			input:    `name Ilike "%Test%"`,
+			expected: "name ILIKE %Test%",
+		},
+		{
+			name:     "in",
+			input:    `status in ("active", "pending")`,
+			expected: "status IN [active pending]",
+		},
+		{
+			name:     "booleans",
+			input:    `enabled = True AND archived IN (False)`,
+			expected: "(enabled = true AND archived IN [false])",
+		},
+		{
+			name:     "properties named like a keyword",
+			input:    `in = 1 and Like = 2`,
+			expected: "(in = 1 AND Like = 2)",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expr, err := Parse(tt.input)
+			if err != nil {
+				t.Fatalf("Parse() error = %v", err)
+			}
+
+			result := exprToString(expr)
+			if result != tt.expected {
+				t.Errorf("Parse() = %v, want %v", result, tt.expected)
+			}
+		})
+	}
+}
+
 func TestParseINOperator(t *testing.T) {
 	tests := []struct {
 		name     string

@@ -39,8 +39,7 @@ func initParser() {
 	globalParser = participle.MustBuild[WhereClause](
 		participle.Lexer(sqlLexer),
 		participle.Elide("whitespace", "Comment"),
-		participle.CaseInsensitive("OR", "AND", "LIKE", "ILIKE", "IN", "true", "false", "TRUE", "FALSE"),
-		participle.CaseInsensitive(StringValueType, DoubleValueType, IntValueType, BoolValueType, ArrayValueType),
+		participle.CaseInsensitive("Ident"), // the token type of the keywords
 	)
 }
 
@@ -200,7 +199,7 @@ func convertComparison(comp *Comparison) *FilterExpression {
 		propertyName = propRef.Name + "." + comp.Left.Type
 	}
 
-	operator := comp.Operator
+	operator := strings.ToUpper(comp.Operator)
 	// "<>" is accepted as a spelling of "!=". The query builder only knows "!=",
 	// so normalize it here instead of letting it fall through to equality.
 	if operator == "<>" {
