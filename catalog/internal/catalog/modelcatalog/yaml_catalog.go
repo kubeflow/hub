@@ -277,7 +277,10 @@ func (ym *yamlModel) ToModelProviderRecord() ModelProviderRecord {
 			// Validate artifact URI before processing
 			if err := basecatalog.ValidateArtifactURI(ym.Artifacts[j].CatalogModelArtifact.Uri); err != nil {
 				return ModelProviderRecord{
-					Error: fmt.Errorf("model %q artifact %d: %w", ym.Name, j, err),
+					Error: &ModelValidationError{
+						ModelName: ym.Name,
+						err:       fmt.Errorf("model %q artifact %d: %w", ym.Name, j, err),
+					},
 				}
 			}
 			artifacts[j] = *convertModelArtifact(ym.Artifacts[j].CatalogModelArtifact)
@@ -334,6 +337,16 @@ type SourceReadError struct {
 
 func (e *SourceReadError) Error() string { return e.err.Error() }
 func (e *SourceReadError) Unwrap() error { return e.err }
+
+// ModelValidationError is a per-model validation failure. It carries the model
+// name so the consumer can keep the previously loaded copy.
+type ModelValidationError struct {
+	ModelName string
+	err       error
+}
+
+func (e *ModelValidationError) Error() string { return e.err.Error() }
+func (e *ModelValidationError) Unwrap() error { return e.err }
 
 type yamlModelProvider struct {
 	path   string

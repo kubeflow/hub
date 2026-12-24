@@ -3,6 +3,9 @@ package modelcatalog
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -884,7 +887,7 @@ func (m *MockCatalogModelRepositoryWithDeleteTracking) List(opts models.CatalogM
 	}
 
 	var filtered []models.CatalogModel
-	for _, model := range m.SavedModels {
+	for _, model := range m.GetSavedModels() {
 		if model.GetID() != nil && deletedSet[*model.GetID()] {
 			continue
 		}
@@ -1017,4 +1020,84 @@ func TestOrphanCleanupPreservesFailedModels(t *testing.T) {
 	// The failed model (ID=2) should NOT have been deleted
 	deletedIDs := trackingRepo.DeletedIDs()
 	assert.NotContains(t, deletedIDs, failedID, "failed model should be preserved during partial sync, not deleted as orphan")
+}
+
+// TestOrphanCleanupPreservesInvalidModels verifies that a model whose YAML entry
+// no longer validates keeps its stored copy, and is removed once the entry is
+// deleted from the file.
+func TestOrphanCleanupPreservesInvalidModels(t *testing.T) {
+	tests := map[string]struct {
+		uri    string
+		status string
+	}{
+		"valid entry":   {uri: "oci://registry/typo:1", status: basecatalog.SourceStatusAvailable},
+		"invalid entry": {uri: "registry/typo:1", status: basecatalog.SourceStatusPartiallyAvailable},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			const sourceID = "invalid-entry-source"
+			const goneID, invalidID = int32(101), int32(102)
+
+			path := filepath.Join(t.TempDir(), "models.yaml")
+			require.NoError(t, os.WriteFile(path, []byte(`models:
+  - name: good
+  - name: org/typo
+    artifacts:
+      - uri: `+tt.uri+`
+`), 0644))
+
+			trackingRepo := &MockCatalogModelRepositoryWithDeleteTracking{}
+			for id, name := range map[int32]string{goneID: "gone", invalidID: "org/typo"} {
+				trackingRepo.SavedModels = append(trackingRepo.SavedModels, &models.CatalogModelImpl{
+					ID:         &id,
+					Attributes: &models.CatalogModelAttributes{Name: new(sourceID + ":" + name)},
+					Properties: &[]mrmodels.Properties{mrmodels.NewStringProperty("source_id", sourceID, false)},
+				})
+			}
+
+			sourceRepo := &MockCatalogSourceRepository{}
+			services := Services{
+				CatalogModelRepository:           trackingRepo,
+				CatalogArtifactRepository:        &MockCatalogArtifactRepository{},
+				CatalogModelArtifactRepository:   &MockCatalogModelArtifactRepository{},
+				CatalogMetricsArtifactRepository: &MockCatalogMetricsArtifactRepository{},
+				CatalogSourceRepository:          sourceRepo,
+				PropertyOptionsRepository:        &MockPropertyOptionsRepository{},
+			}
+
+			baseLoader := basecatalog.NewBaseLoader([]string{})
+			baseLoader.SetLeader(true)
+			loader := NewModelLoader(services, baseLoader)
+			require.NoError(t, loader.updateSources(filepath.Join(filepath.Dir(path), "sources.yaml"), &basecatalog.SourceConfig{
+				ModelCatalogs: []basecatalog.ModelSource{{
+					CatalogSource: apimodels.CatalogSource{Id: sourceID, Name: "Test", Enabled: new(true)},
+					Type:          "yaml",
+					Properties:    map[string]any{yamlCatalogPathKey: path},
+				}},
+			}))
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			require.NoError(t, loader.PerformLeaderOperations(ctx, mapset.NewSet(sourceID)))
+
+			status := func() sharedmodels.SourceStatus {
+				statuses, err := sourceRepo.GetAllStatuses()
+				require.NoError(t, err)
+				return statuses[sourceID]
+			}
+
+			require.Eventually(t, func() bool { return status().Status != "" }, 3*time.Second, 10*time.Millisecond)
+			assert.Equal(t, tt.status, status().Status)
+			if tt.status == basecatalog.SourceStatusPartiallyAvailable {
+				assert.Contains(t, status().Error, `model "org/typo" artifact 0:`)
+			}
+			assert.Equal(t, []int32{goneID}, trackingRepo.DeletedIDs())
+
+			require.NoError(t, os.WriteFile(path, []byte("models:\n  - name: good\n"), 0644))
+			require.Eventually(t, func() bool {
+				return slices.Contains(trackingRepo.DeletedIDs(), invalidID)
+			}, 10*time.Second, 50*time.Millisecond)
+		})
+	}
 }

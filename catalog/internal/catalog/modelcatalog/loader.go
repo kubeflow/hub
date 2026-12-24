@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -446,6 +447,7 @@ func (l *ModelLoader) readProviderRecords(ctx context.Context) <-chan ModelProvi
 
 			modelNames := []string{}
 			failedModels := []string{}
+			invalidModels := []string{}
 
 			for r := range records {
 				// Per-model validation errors or source read errors (Error set, no Model).
@@ -458,6 +460,9 @@ func (l *ModelLoader) readProviderRecords(ctx context.Context) <-chan ModelProvi
 						glog.Errorf("%s: model validation error: %v", sourceID, r.Error)
 					}
 					failedModels = append(failedModels, r.Error.Error())
+					if invalid, ok := errors.AsType[*ModelValidationError](r.Error); ok {
+						invalidModels = append(invalidModels, invalid.ModelName)
+					}
 					continue
 				}
 
@@ -494,7 +499,7 @@ func (l *ModelLoader) readProviderRecords(ctx context.Context) <-chan ModelProvi
 						// partial sync. Failed models may recover on the next sync cycle;
 						// deleting them would lose previously-working data until the
 						// transient error clears.
-						for _, failedModel := range failedModels {
+						for _, failedModel := range slices.Concat(failedModels, invalidModels) {
 							namespacedName := sourceID + ":" + failedModel
 							modelNameSet.Add(namespacedName)
 						}
@@ -541,6 +546,7 @@ func (l *ModelLoader) readProviderRecords(ctx context.Context) <-chan ModelProvi
 
 					// Reset batch state for the next reload cycle.
 					failedModels = failedModels[:0]
+					invalidModels = invalidModels[:0]
 
 					continue
 				}
