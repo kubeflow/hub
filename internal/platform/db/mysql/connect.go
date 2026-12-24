@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -79,6 +80,8 @@ func (c *MySQLDBConnector) Connect() (*gorm.DB, error) {
 		c.DSN = cfg.FormatDSN()
 	}
 
+	c.DSN = interpolateParams(c.DSN)
+
 	for i := range c.maxRetries {
 		db, err = gorm.Open(gorm_mysql.Open(c.DSN), &gorm.Config{
 			Logger:         logger.Default.LogMode(logger.Silent),
@@ -102,6 +105,25 @@ func (c *MySQLDBConnector) Connect() (*gorm.DB, error) {
 	c.db = db
 
 	return db, nil
+}
+
+// interpolateParams makes the driver put the arguments in the query, unless the DSN sets this
+// option itself. Otherwise the driver prepares a statement for each query, executes it once and
+// closes it, which takes two round trips instead of one.
+func interpolateParams(dsn string) string {
+	cfg, err := mysql.ParseDSN(dsn)
+	if err != nil || strings.Contains(dsn, "interpolateParams=") {
+		return dsn
+	}
+
+	cfg.InterpolateParams = true
+
+	// The driver refuses this with the charsets in which it cannot escape arguments safely, such as GBK.
+	if _, err := mysql.NewConnector(cfg); err != nil {
+		return dsn
+	}
+
+	return cfg.FormatDSN()
 }
 
 func (c *MySQLDBConnector) DB() *gorm.DB {
