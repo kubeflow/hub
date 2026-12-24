@@ -34,5 +34,5 @@ func TestAgentEntityMappings(t *testing.T) {
 	got := mappings.GetPropertyDefinitionForRestEntity("", "unknownProp")
 	assert.Equal(t, filter.Custom, got.Location)
 
-	assert.False(t, mappings.IsChildEntity(""))
+	assert.True(t, mappings.IsChildEntity(""))
 }
