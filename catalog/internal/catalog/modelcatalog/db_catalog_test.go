@@ -107,6 +107,28 @@ func TestDBCatalog(t *testing.T) {
 		assert.ErrorIs(t, err, api.ErrNotFound)
 	})
 
+	t.Run("TestGetModel_NameWithLikeWildcards", func(t *testing.T) {
+		// "_" matches any character in a LIKE pattern, and "%" any text.
+		for _, name := range []string{"llama_3", "llama-3"} {
+			_, err := catalogModelRepo.Save(&models.CatalogModelImpl{
+				TypeID:     new(int32(catalogModelTypeID)),
+				Attributes: &models.CatalogModelAttributes{Name: new("wildcard-source:" + name)},
+				Properties: &[]mr_models.Properties{{Name: "source_id", StringValue: new("wildcard-source")}},
+			})
+			require.NoError(t, err)
+		}
+
+		model, err := dbCatalog.GetModel(ctx, "llama_3", "wildcard-source")
+		require.NoError(t, err)
+		assert.Equal(t, "llama_3", model.Name)
+
+		_, err = dbCatalog.GetArtifacts(ctx, "llama_3", "wildcard-source", ListArtifactsParams{})
+		require.NoError(t, err)
+
+		_, err = dbCatalog.GetModel(ctx, "%-3", "wildcard-source")
+		assert.ErrorIs(t, err, api.ErrNotFound)
+	})
+
 	t.Run("TestGetModel_ArtifactCounts_NoArtifacts", func(t *testing.T) {
 		testModel := &models.CatalogModelImpl{
 			TypeID: new(int32(catalogModelTypeID)),
