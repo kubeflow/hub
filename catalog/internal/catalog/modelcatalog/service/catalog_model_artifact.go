@@ -6,6 +6,7 @@ import (
 
 	"github.com/kubeflow/hub/catalog/internal/catalog/modelcatalog/models"
 	sharedmodels "github.com/kubeflow/hub/catalog/internal/db/models"
+	catalogsvc "github.com/kubeflow/hub/catalog/internal/db/service"
 	"github.com/kubeflow/hub/internal/platform/apiutils"
 	dbmodels "github.com/kubeflow/hub/internal/platform/db/entity"
 	service "github.com/kubeflow/hub/internal/platform/db/repository"
@@ -58,7 +59,7 @@ func (r *CatalogModelArtifactRepositoryImpl) Save(modelArtifact models.CatalogMo
 
 	attr := modelArtifact.GetAttributes()
 	if modelArtifact.GetID() == nil && attr != nil && attr.Name != nil {
-		existing, err := r.lookupModelArtifactByName(*attr.Name)
+		existing, err := r.lookupModelArtifactByName(*catalogsvc.StoredArtifactValue(attr.Name, parentResourceID))
 		if err != nil {
 			if !errors.Is(err, ErrCatalogModelArtifactNotFound) {
 				return nil, fmt.Errorf("error finding existing model artifact named %s: %w", *attr.Name, err)
@@ -68,7 +69,12 @@ func (r *CatalogModelArtifactRepositoryImpl) Save(modelArtifact models.CatalogMo
 		}
 	}
 
-	return r.GenericRepository.Save(modelArtifact, parentResourceID)
+	config.EntityToSchema = func(entity models.CatalogModelArtifact) schema.Artifact {
+		artifact := mapCatalogModelArtifactToArtifact(entity)
+		catalogsvc.NamespaceArtifact(&artifact, parentResourceID)
+		return artifact
+	}
+	return service.NewGenericRepository(config).Save(modelArtifact, parentResourceID)
 }
 
 func (r *CatalogModelArtifactRepositoryImpl) List(listOptions models.CatalogModelArtifactListOptions) (*dbmodels.ListWrapper[models.CatalogModelArtifact], error) {
@@ -94,7 +100,7 @@ func applyCatalogModelArtifactListFilters(query *gorm.DB, listOptions *models.Ca
 	if listOptions.Name != nil {
 		query = query.Where("name LIKE ?", fmt.Sprintf("%%:%s", *listOptions.Name))
 	} else if listOptions.ExternalID != nil {
-		query = query.Where("external_id = ?", listOptions.ExternalID)
+		query = query.Where("SUBSTRING(external_id FROM STRPOS(external_id, ':') + 1) = ?", listOptions.ExternalID)
 	}
 
 	if listOptions.ParentResourceID != nil {
@@ -153,10 +159,10 @@ func mapDataLayerToCatalogModelArtifact(artifact schema.Artifact, artProperties 
 		ID:     &artifact.ID,
 		TypeID: &artifact.TypeID,
 		Attributes: &models.CatalogModelArtifactAttributes{
-			Name:                     artifact.Name,
+			Name:                     catalogsvc.ArtifactDisplayValue(artifact.Name),
 			URI:                      artifact.URI,
 			ArtifactType:             new(models.CatalogModelArtifactType),
-			ExternalID:               artifact.ExternalID,
+			ExternalID:               catalogsvc.ArtifactDisplayValue(artifact.ExternalID),
 			CreateTimeSinceEpoch:     &artifact.CreateTimeSinceEpoch,
 			LastUpdateTimeSinceEpoch: &artifact.LastUpdateTimeSinceEpoch,
 		},
