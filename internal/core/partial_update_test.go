@@ -1,9 +1,14 @@
 package core_test
 
 import (
+	"encoding/json"
+	"maps"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/kubeflow/hub/internal/core"
+	"github.com/kubeflow/hub/pkg/api"
 	"github.com/kubeflow/hub/pkg/openapi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -306,5 +311,161 @@ func TestEmptyStringVsNilBehavior(t *testing.T) {
 
 		assert.Equal(t, "", *updated.Description, "Empty string should update the field")
 		assert.Equal(t, "updated-owner", *updated.Owner, "Owner should be preserved")
+	})
+}
+
+func TestExperimentRunArtifactUpdateCustomProperties(t *testing.T) {
+	service, cleanup := SetupModelRegistryService(t)
+	defer cleanup()
+
+	experiment, err := service.UpsertExperiment(&openapi.Experiment{Name: "custom-props-experiment"})
+	require.NoError(t, err)
+	run, err := service.UpsertExperimentRun(&openapi.ExperimentRun{Name: new("custom-props-run")}, experiment.Id)
+	require.NoError(t, err)
+
+	stringProps := func(key string) map[string]openapi.MetadataValue {
+		return map[string]openapi.MetadataValue{
+			key: {MetadataStringValue: &openapi.MetadataStringValue{StringValue: "v", MetadataType: "MetadataStringValue"}},
+		}
+	}
+	keys := func(props map[string]openapi.MetadataValue) []string {
+		return slices.Sorted(maps.Keys(props))
+	}
+
+	testCases := []struct {
+		name       string
+		upsertByID bool // false logs again under the same name, without an id
+		artifact   func(id, name *string, props map[string]openapi.MetadataValue) *openapi.Artifact
+		props      func(a *openapi.Artifact) map[string]openapi.MetadataValue
+	}{
+		{
+			name:       "model artifact by id",
+			upsertByID: true,
+			artifact: func(id, name *string, props map[string]openapi.MetadataValue) *openapi.Artifact {
+				return &openapi.Artifact{ModelArtifact: &openapi.ModelArtifact{Id: id, Name: name, CustomProperties: props}}
+			},
+			props: func(a *openapi.Artifact) map[string]openapi.MetadataValue { return a.ModelArtifact.CustomProperties },
+		},
+		{
+			name:       "doc artifact by id",
+			upsertByID: true,
+			artifact: func(id, name *string, props map[string]openapi.MetadataValue) *openapi.Artifact {
+				return &openapi.Artifact{DocArtifact: &openapi.DocArtifact{Id: id, Name: name, CustomProperties: props}}
+			},
+			props: func(a *openapi.Artifact) map[string]openapi.MetadataValue { return a.DocArtifact.CustomProperties },
+		},
+		{
+			name:       "dataset by id",
+			upsertByID: true,
+			artifact: func(id, name *string, props map[string]openapi.MetadataValue) *openapi.Artifact {
+				return &openapi.Artifact{DataSet: &openapi.DataSet{Id: id, Name: name, CustomProperties: props}}
+			},
+			props: func(a *openapi.Artifact) map[string]openapi.MetadataValue { return a.DataSet.CustomProperties },
+		},
+		{
+			name:       "metric by id",
+			upsertByID: true,
+			artifact: func(id, name *string, props map[string]openapi.MetadataValue) *openapi.Artifact {
+				return &openapi.Artifact{Metric: &openapi.Metric{Id: id, Name: name, Value: new(0.5), CustomProperties: props}}
+			},
+			props: func(a *openapi.Artifact) map[string]openapi.MetadataValue { return a.Metric.CustomProperties },
+		},
+		{
+			name: "metric by name",
+			artifact: func(id, name *string, props map[string]openapi.MetadataValue) *openapi.Artifact {
+				return &openapi.Artifact{Metric: &openapi.Metric{Name: name, Value: new(0.5), CustomProperties: props}}
+			},
+			props: func(a *openapi.Artifact) map[string]openapi.MetadataValue { return a.Metric.CustomProperties },
+		},
+		{
+			name:       "parameter by id",
+			upsertByID: true,
+			artifact: func(id, name *string, props map[string]openapi.MetadataValue) *openapi.Artifact {
+				return &openapi.Artifact{Parameter: &openapi.Parameter{Id: id, Name: name, CustomProperties: props}}
+			},
+			props: func(a *openapi.Artifact) map[string]openapi.MetadataValue { return a.Parameter.CustomProperties },
+		},
+		{
+			name: "parameter by name",
+			artifact: func(id, name *string, props map[string]openapi.MetadataValue) *openapi.Artifact {
+				return &openapi.Artifact{Parameter: &openapi.Parameter{Name: name, CustomProperties: props}}
+			},
+			props: func(a *openapi.Artifact) map[string]openapi.MetadataValue { return a.Parameter.CustomProperties },
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			name := "custom-props " + tc.name
+			created, err := service.UpsertExperimentRunArtifact(tc.artifact(nil, &name, stringProps("framework")), *run.Id)
+			require.NoError(t, err)
+
+			var artifactID *string
+			switch {
+			case created.ModelArtifact != nil:
+				artifactID = created.ModelArtifact.Id
+			case created.DocArtifact != nil:
+				artifactID = created.DocArtifact.Id
+			case created.DataSet != nil:
+				artifactID = created.DataSet.Id
+			case created.Metric != nil:
+				artifactID = created.Metric.Id
+			case created.Parameter != nil:
+				artifactID = created.Parameter.Id
+			}
+			require.NotNil(t, artifactID)
+			var id *string
+			if tc.upsertByID {
+				id = artifactID
+			}
+			upsert := func(props map[string]openapi.MetadataValue) []string {
+				_, err := service.UpsertExperimentRunArtifact(tc.artifact(id, &name, props), *run.Id)
+				require.NoError(t, err)
+				stored, err := service.GetArtifactById(*artifactID)
+				require.NoError(t, err)
+				// the run link is read back as fields, not as custom properties
+				raw, err := json.Marshal(stored)
+				require.NoError(t, err)
+				assert.Contains(t, string(raw), `"experimentRunId":"`+*run.Id+`"`)
+				return keys(tc.props(stored))
+			}
+
+			assert.Equal(t, []string{"framework"}, upsert(nil), "omitted customProperties keep the stored ones")
+			assert.Equal(t, []string{"other"}, upsert(stringProps("other")), "given customProperties replace")
+			assert.Empty(t, upsert(map[string]openapi.MetadataValue{}), "an empty map clears")
+		})
+	}
+
+	t.Run("update through a model version keeps the stored properties", func(t *testing.T) {
+		model, err := service.UpsertRegisteredModel(&openapi.RegisteredModel{Name: "custom-props-model"})
+		require.NoError(t, err)
+		version, err := service.UpsertModelVersion(&openapi.ModelVersion{Name: "v1"}, model.Id)
+		require.NoError(t, err)
+
+		created, err := service.UpsertModelVersionArtifact(&openapi.Artifact{DocArtifact: &openapi.DocArtifact{CustomProperties: stringProps("framework")}}, *version.Id)
+		require.NoError(t, err)
+		updated, err := service.UpsertModelVersionArtifact(&openapi.Artifact{DocArtifact: &openapi.DocArtifact{Id: created.DocArtifact.Id}}, *version.Id)
+		require.NoError(t, err)
+
+		assert.Equal(t, []string{"framework"}, keys(updated.DocArtifact.CustomProperties))
+	})
+
+	t.Run("metric history keeps the preserved properties", func(t *testing.T) {
+		metric := func(props map[string]openapi.MetadataValue) *openapi.Artifact {
+			return &openapi.Artifact{Metric: &openapi.Metric{Name: new("history-metric"), Value: new(0.5), CustomProperties: props}}
+		}
+		_, err := service.UpsertExperimentRunArtifact(metric(stringProps("framework")), *run.Id)
+		require.NoError(t, err)
+		time.Sleep(2 * time.Millisecond) // history names carry the update time in milliseconds
+		_, err = service.UpsertExperimentRunArtifact(metric(nil), *run.Id)
+		require.NoError(t, err)
+
+		history, err := service.GetExperimentRunMetricHistory(new("history-metric"), nil, api.ListOptions{}, run.Id)
+		require.NoError(t, err)
+		require.Len(t, history.Items, 2)
+		for _, item := range history.Items {
+			assert.Equal(t, []string{"framework"}, keys(item.CustomProperties))
+			assert.Equal(t, *run.Id, item.GetExperimentRunId())
+		}
 	})
 }

@@ -61,11 +61,16 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 		}
 	}
 
-	// Set experiment properties if the artifact is being linked to an experiment run
+	// Set experiment properties if the artifact is being linked to an experiment run.
+	// Each branch calls this after merging the stored record: setting them earlier creates
+	// CustomProperties, and the stored ones are then no longer preserved.
+	linkToRun := func(openapi.Artifact) {}
 	if parentResourceId != nil {
 		experimentRun, err := b.GetExperimentRunById(*parentResourceId)
 		if err == nil {
-			b.setExperimentPropertiesOnArtifact(artifact, experimentRun.ExperimentId, *parentResourceId)
+			linkToRun = func(a openapi.Artifact) {
+				b.setExperimentPropertiesOnArtifact(&a, experimentRun.ExperimentId, *parentResourceId)
+			}
 		}
 	}
 
@@ -93,6 +98,8 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 
 			ma = &withNotEditable
 		}
+
+		linkToRun(openapi.Artifact{ModelArtifact: ma})
 
 		modelArtifact, err := b.mapper.MapFromModelArtifact(ma, parentResourceId)
 		if err != nil {
@@ -139,6 +146,8 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 			da = &withNotEditable
 		}
 
+		linkToRun(openapi.Artifact{DocArtifact: da})
+
 		docArtifact, err := b.mapper.MapFromDocArtifact(da, parentResourceId)
 		if err != nil {
 			return nil, fmt.Errorf("%v: %w", err, api.ErrBadRequest)
@@ -184,6 +193,8 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 
 			ds = &withNotEditable
 		}
+
+		linkToRun(openapi.Artifact{DataSet: ds})
 
 		dataSetEntity, err := b.mapper.MapFromDataSet(ds)
 		if err != nil {
@@ -261,6 +272,8 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 			}
 		}
 
+		linkToRun(openapi.Artifact{Metric: me})
+
 		metricEntity, err := b.mapper.MapFromMetric(me, parentResourceId)
 		if err != nil {
 			return nil, fmt.Errorf("%v: %w", err, api.ErrBadRequest)
@@ -331,6 +344,8 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 				// If not found, continue with creating new parameter
 			}
 		}
+
+		linkToRun(openapi.Artifact{Parameter: pa})
 
 		parameterEntity, err := b.mapper.MapFromParameter(pa, parentResourceId)
 		if err != nil {
