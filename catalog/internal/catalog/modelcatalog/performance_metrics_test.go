@@ -8,6 +8,9 @@ import (
 	"testing"
 
 	"github.com/kubeflow/hub/catalog/internal/catalog/modelcatalog/models"
+	modelservice "github.com/kubeflow/hub/catalog/internal/catalog/modelcatalog/service"
+	"github.com/kubeflow/hub/catalog/internal/testhelpers"
+	"github.com/kubeflow/hub/internal/testutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -2242,6 +2245,42 @@ func writeTempNDJSON(t *testing.T, lines []string) string {
 	}
 	f.Close()
 	return f.Name()
+}
+
+// TestIntegration_DuplicatePerformanceID verifies that a duplicated performance record does not
+// cost the model its other metrics.
+func TestIntegration_DuplicatePerformanceID(t *testing.T) {
+	sharedDB, cleanup := testutils.SetupPostgresWithMigrations(t, testhelpers.MustDatastoreSpec(t))
+	defer cleanup()
+
+	modelRepo := modelservice.NewCatalogModelRepository(sharedDB, testhelpers.GetCatalogModelTypeIDForDBTest(t, sharedDB))
+	metricsArtifactTypeID := testhelpers.GetCatalogMetricsArtifactTypeIDForDBTest(t, sharedDB)
+	metricsArtifactRepo := modelservice.NewCatalogMetricsArtifactRepository(sharedDB, metricsArtifactTypeID)
+
+	model, err := modelRepo.Save(&models.CatalogModelImpl{
+		Attributes: &models.CatalogModelAttributes{Name: new("source:org/model")},
+	})
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "performance.ndjson"), []byte(`{"id": "p1", "requests_per_second": 1}
+{"id": "p1", "requests_per_second": 2}
+{"config_id": "p2", "requests_per_second": 3}
+{"config_id": "p2", "requests_per_second": 4}
+`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "security-evaluations.ndjson"), []byte(`{"id": "s1", "result": 0.5}`), 0o600))
+
+	saved, err := processModelArtifactsBatch(dir, *model.GetID(), "org/model", nil, metricsArtifactRepo, metricsArtifactTypeID)
+	require.NoError(t, err)
+	assert.Equal(t, 3, saved)
+
+	list, err := metricsArtifactRepo.List(models.CatalogMetricsArtifactListOptions{ParentResourceID: model.GetID()})
+	require.NoError(t, err)
+	ids := []string{}
+	for _, artifact := range list.Items {
+		ids = append(ids, *artifact.GetAttributes().ExternalID)
+	}
+	assert.ElementsMatch(t, []string{"p1", "p2", "s1"}, ids)
 }
 
 func TestSecurityDuplicateIDDeduplication(t *testing.T) {
