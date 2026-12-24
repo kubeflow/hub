@@ -138,7 +138,6 @@ func convertDbMCPServerToOpenapiInternal(dbServer models.MCPServer, tools []open
 	if attrs != nil && attrs.Name != nil {
 		baseName = *attrs.Name
 	}
-	version := pa.GetString("version")
 
 	// Compute tool count from provided tools
 	toolCount := int32(0)
@@ -174,7 +173,7 @@ func convertDbMCPServerToOpenapiInternal(dbServer models.MCPServer, tools []open
 	openapiServer.DisplayName = pa.GetStringPtr("displayName")
 	openapiServer.Provider = pa.GetStringPtr("provider")
 	openapiServer.Logo = pa.GetStringPtr("logo")
-	openapiServer.Version = &version
+	openapiServer.Version = pa.GetStringPtr("version")
 	openapiServer.License = pa.GetStringPtr("license")
 	openapiServer.LicenseLink = pa.GetStringPtr("license_link")
 	openapiServer.Readme = pa.GetStringPtr("readme")
