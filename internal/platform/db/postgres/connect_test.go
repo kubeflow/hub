@@ -115,6 +115,26 @@ func TestPostgresDBConnector_Connect_Insecure(t *testing.T) {
 	})
 }
 
+func TestPostgresDBConnector_Connect_BoundsConnections(t *testing.T) {
+	db, err := postgres.NewPostgresDBConnector(postgresContainer.MustConnectionString(t.Context()), &_tls.TLSConfig{}).WithMaxRetries(1).Connect()
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer sqlDB.Close() //nolint:errcheck
+
+	// More queries at once than the server accepts connections.
+	const queries = 200
+	errs := make(chan error, queries)
+	for range queries {
+		go func() { errs <- db.Exec("SELECT pg_sleep(0.1)").Error }()
+	}
+	for range queries {
+		assert.NoError(t, <-errs)
+	}
+
+	assert.Zero(t, sqlDB.Stats().MaxIdleClosed, "connections are kept for the next requests")
+}
+
 func TestPostgresDBConnector_TLSConfigValidation(t *testing.T) {
 	// Create temporary directory for certificates
 	tempDir, err := os.MkdirTemp("", "postgres_ssl_test")

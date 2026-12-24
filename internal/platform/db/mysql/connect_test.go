@@ -51,6 +51,26 @@ func TestMySQLDBConnector_Connect_Insecure(t *testing.T) {
 	})
 }
 
+func TestMySQLDBConnector_Connect_BoundsConnections(t *testing.T) {
+	db, err := mysql.NewMySQLDBConnector(testutils.GetSharedMySQLDSN(t), &_tls.TLSConfig{}).WithMaxRetries(1).Connect()
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	defer sqlDB.Close() //nolint:errcheck
+
+	// More queries at once than the server accepts connections.
+	const queries = 200
+	errs := make(chan error, queries)
+	for range queries {
+		go func() { errs <- db.Exec("DO SLEEP(0.1)").Error }()
+	}
+	for range queries {
+		assert.NoError(t, <-errs)
+	}
+
+	assert.Zero(t, sqlDB.Stats().MaxIdleClosed, "connections are kept for the next requests")
+}
+
 func TestMySQLDBConnector_TLSConfigValidation(t *testing.T) {
 	// Create temporary directory for certificates
 	tempDir, err := os.MkdirTemp("", "mysql_ssl_test")

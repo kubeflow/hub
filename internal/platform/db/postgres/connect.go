@@ -95,6 +95,7 @@ func (c *PostgresDBConnector) ConnectContext(ctx context.Context) (*gorm.DB, err
 	for i := range c.maxRetries {
 		glog.V(2).Infof("Attempting to connect to PostgreSQL (attempt %d/%d)", i+1, c.maxRetries)
 		sqlDB := stdlib.OpenDB(*config)
+		platformdb.ConfigurePool(sqlDB)
 		err = sqlDB.PingContext(ctx)
 		if err == nil {
 			var connectedDB *gorm.DB
