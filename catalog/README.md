@@ -183,25 +183,39 @@ The following Hugging Face task types are mapped to model types:
 - `text-generation` - Text generation models
 - `summarization` - Text summarization models
 - `translation` - Translation models
+- `image-text-to-text`, `audio-text-to-text`, `video-text-to-text` - Multimodal language models
+- `any-to-any` - Models with several input and output modalities
+- `image-to-text` - Image captioning and OCR models
+- `automatic-speech-recognition` - Speech-to-text models
 - `text-to-image` - Text-to-image generation models
 - `unconditional-image-generation` - Image generation models
-- `image-to-image` - Image-to-image transformation models
+- `image-to-image`, `image-text-to-image` - Image-to-image transformation models
+- `text-to-video`, `image-to-video`, `image-text-to-video`, `video-to-video` - Video generation models
+- `text-to-3d`, `image-to-3d` - 3D generation models
 - `text-to-speech` - Text-to-speech synthesis models
+- `text-to-audio` - Audio generation models
 - `audio-to-audio` - Audio transformation models
 
 **Predictive Tasks** (maps to `"predictive"`):
 - `text-classification` - Text classification models
+- `token-classification` - Token classification models, such as named entity recognition
 - `image-classification` - Image classification models
-- `zero-shot-classification` - Zero-shot classification models
+- `video-classification` - Video classification models
+- `zero-shot-classification`, `zero-shot-image-classification` - Zero-shot classification models
 - `audio-classification` - Audio classification models
-- `question-answering` - Question answering models
-- `document-question-answering` - Document QA models
-- `object-detection` - Object detection models
-- `image-segmentation` - Image segmentation models
+- `voice-activity-detection` - Voice activity detection models
+- `question-answering`, `table-question-answering` - Question answering models
+- `document-question-answering`, `visual-question-answering` - Document and visual QA models
+- `object-detection`, `zero-shot-object-detection` - Object detection models
+- `image-segmentation`, `mask-generation` - Image segmentation models
+- `depth-estimation` - Depth estimation models
 - `keypoint-detection` - Keypoint detection models
 - `feature-extraction` - Feature extraction models
 - `image-feature-extraction` - Image feature extraction models
+- `sentence-similarity`, `text-ranking`, `visual-document-retrieval` - Embedding and reranking models
 - `fill-mask` - Masked language models
+- `tabular-classification`, `tabular-regression` - Models for tabular data
+- `time-series-forecasting` - Time-series forecasting models
 
 **Note:** The classification is performed automatically when models are fetched from Hugging Face. Models that don't match any known tasks will be classified as `"unknown"` and can be manually updated via the YAML catalog or API if needed.
 
