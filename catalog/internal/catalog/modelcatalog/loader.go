@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,10 +22,17 @@ import (
 // but encountered errors with others.
 type PartiallyAvailableError struct {
 	FailedModels []string
+	// FailedPatterns are wildcard patterns that could not be listed, so the
+	// names of the models under them are unknown.
+	FailedPatterns []string
 }
 
 func (e *PartiallyAvailableError) Error() string {
-	return fmt.Sprintf("Failed to fetch some models, ensure models exist and are accessible with given credentials. Failed models: %v", e.FailedModels)
+	msg := fmt.Sprintf("Failed to fetch some models, ensure models exist and are accessible with given credentials. Failed models: %v", e.FailedModels)
+	if len(e.FailedPatterns) > 0 {
+		msg += fmt.Sprintf(", failed patterns: %v", e.FailedPatterns)
+	}
+	return msg
 }
 
 func (e *PartiallyAvailableError) Is(target error) bool {
@@ -476,9 +484,11 @@ func (l *ModelLoader) readProviderRecords(ctx context.Context) <-chan ModelProvi
 					// Extract model names from PartiallyAvailableError if present.
 					// These are actual model names (not error messages) that failed
 					// to load during this sync cycle.
+					var failedPatterns []string
 					var partialErr *PartiallyAvailableError
-					if errors.As(r.Error, &partialErr) && len(partialErr.FailedModels) > 0 {
+					if errors.As(r.Error, &partialErr) {
 						failedModels = append(failedModels, partialErr.FailedModels...)
+						failedPatterns = partialErr.FailedPatterns
 					}
 
 					// Copy the list of model names, then clear it.
@@ -500,7 +510,7 @@ func (l *ModelLoader) readProviderRecords(ctx context.Context) <-chan ModelProvi
 						}
 
 						l.state.TrackWrite()
-						count, err := l.removeOrphanedModelsFromSource(sourceID, modelNameSet)
+						count, err := l.removeOrphanedModelsFromSource(sourceID, modelNameSet, failedPatterns)
 						l.state.WriteComplete()
 						if err != nil {
 							glog.Errorf("error removing orphaned models: %v", err)
@@ -660,7 +670,7 @@ func (l *ModelLoader) removeModelsFromMissingSources(allKnownSourceIDs mapset.Se
 	return nil
 }
 
-func (l *ModelLoader) removeOrphanedModelsFromSource(sourceID string, valid mapset.Set[string]) (int, error) {
+func (l *ModelLoader) removeOrphanedModelsFromSource(sourceID string, valid mapset.Set[string], keepPatterns []string) (int, error) {
 	list, err := l.services.CatalogModelRepository.List(models.CatalogModelListOptions{
 		SourceIDs: &[]string{sourceID},
 	})
@@ -675,7 +685,7 @@ func (l *ModelLoader) removeOrphanedModelsFromSource(sourceID string, valid maps
 			continue
 		}
 
-		if valid.Contains(*attr.Name) {
+		if valid.Contains(*attr.Name) || matchesWildcard(sourceID, *attr.Name, keepPatterns) {
 			continue
 		}
 
@@ -689,6 +699,18 @@ func (l *ModelLoader) removeOrphanedModelsFromSource(sourceID string, valid maps
 	}
 
 	return count, nil
+}
+
+// matchesWildcard reports whether the namespaced model name falls under one of
+// the wildcard patterns, ignoring case like the Hugging Face listing does.
+func matchesWildcard(sourceID, name string, patterns []string) bool {
+	for _, pattern := range patterns {
+		prefix := sourceID + ":" + strings.TrimSuffix(strings.TrimSpace(pattern), "*")
+		if strings.HasPrefix(strings.ToLower(name), strings.ToLower(prefix)) {
+			return true
+		}
+	}
+	return false
 }
 
 // credentialOpts extracts credential info from a ModelSource and returns

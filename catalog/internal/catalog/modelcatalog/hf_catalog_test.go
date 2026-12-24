@@ -1488,8 +1488,10 @@ func TestHfModelProvider_expandModelNames_PartialWildcardFailure(t *testing.T) {
 	patterns := []string{"good-org/*", "bad-org/*"}
 	models, err := provider.expandModelNames(context.Background(), patterns)
 
-	// Should NOT return error when only some patterns fail
-	assert.NoError(t, err)
+	// Only some patterns failed, so the error names them alongside the results
+	var partialErr *PartiallyAvailableError
+	require.ErrorAs(t, err, &partialErr)
+	assert.Equal(t, []string{"bad-org/*"}, partialErr.FailedPatterns)
 	// Should return partial results from successful patterns
 	assert.Len(t, models, 1)
 	assert.Equal(t, "good-org/model-1", models[0])
@@ -1517,8 +1519,10 @@ func TestHfModelProvider_expandModelNames_ExactPatternsWithWildcardFailures(t *t
 	patterns := []string{"exact-org/exact-model", "wildcard-org/*"}
 	models, err := provider.expandModelNames(context.Background(), patterns)
 
-	// Should NOT return error when exact patterns exist even if wildcards fail
-	assert.NoError(t, err)
+	// Exact names are still returned, and the failed wildcard is reported
+	var partialErr *PartiallyAvailableError
+	require.ErrorAs(t, err, &partialErr)
+	assert.Equal(t, []string{"wildcard-org/*"}, partialErr.FailedPatterns)
 	// Should return the exact patterns that don't require API calls
 	assert.Len(t, models, 1)
 	assert.Equal(t, "exact-org/exact-model", models[0])

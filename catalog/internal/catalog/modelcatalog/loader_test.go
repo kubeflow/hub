@@ -3,8 +3,12 @@ package modelcatalog
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -884,7 +888,7 @@ func (m *MockCatalogModelRepositoryWithDeleteTracking) List(opts models.CatalogM
 	}
 
 	var filtered []models.CatalogModel
-	for _, model := range m.SavedModels {
+	for _, model := range m.GetSavedModels() {
 		if model.GetID() != nil && deletedSet[*model.GetID()] {
 			continue
 		}
@@ -1017,4 +1021,117 @@ func TestOrphanCleanupPreservesFailedModels(t *testing.T) {
 	// The failed model (ID=2) should NOT have been deleted
 	deletedIDs := trackingRepo.DeletedIDs()
 	assert.NotContains(t, deletedIDs, failedID, "failed model should be preserved during partial sync, not deleted as orphan")
+}
+
+// TestOrphanCleanupPreservesFailedPatterns verifies that a wildcard pattern
+// whose listing fails keeps its stored models, while other patterns are still
+// cleaned up, and that the next successful sync cleans up normally.
+func TestOrphanCleanupPreservesFailedPatterns(t *testing.T) {
+	tests := map[string]struct {
+		listingFails bool
+		status       string
+	}{
+		"listing succeeds": {status: basecatalog.SourceStatusAvailable},
+		"listing fails":    {listingFails: true, status: basecatalog.SourceStatusPartiallyAvailable},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			const sourceID = "failed-pattern-source"
+			providerName := "failed-pattern-provider " + name
+
+			var orgBFails, orgBEmpty atomic.Bool
+			orgBFails.Store(tt.listingFails)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Query().Get("author") {
+				case "orgA":
+					_, _ = fmt.Fprint(w, `[{"id":"orgA/m1"}]`)
+				case "orgb":
+					switch {
+					case orgBFails.Load():
+						w.WriteHeader(http.StatusTooManyRequests)
+					case orgBEmpty.Load():
+						_, _ = fmt.Fprint(w, `[]`)
+					default:
+						_, _ = fmt.Fprint(w, `[{"id":"orgB/Keep-m2"}]`)
+					}
+				default:
+					_, _ = fmt.Fprintf(w, `{"id":%q}`, strings.TrimPrefix(r.URL.Path, "/api/models/"))
+				}
+			}))
+			defer server.Close()
+
+			// The patterns are spelled with a different case than the stored names.
+			patterns := []string{"orgA/*", "orgb/keep-*"}
+			require.NoError(t, RegisterModelProvider(providerName, func(ctx context.Context, source *basecatalog.ModelSource, reldir string) (<-chan ModelProviderRecord, error) {
+				filter, err := NewModelFilter(patterns, nil)
+				if err != nil {
+					return nil, err
+				}
+				p := &hfModelProvider{
+					sourceId:       sourceID,
+					client:         &http.Client{},
+					baseURL:        server.URL,
+					includedModels: patterns,
+					filter:         filter,
+					syncInterval:   20 * time.Millisecond,
+				}
+				return p.Models(ctx)
+			}))
+
+			const goneID, keptID, otherID = int32(101), int32(102), int32(103)
+			trackingRepo := &MockCatalogModelRepositoryWithDeleteTracking{}
+			for id, name := range map[int32]string{goneID: "orgA/gone", keptID: "orgB/Keep-m2", otherID: "orgB/other"} {
+				trackingRepo.SavedModels = append(trackingRepo.SavedModels, &models.CatalogModelImpl{
+					ID:         &id,
+					Attributes: &models.CatalogModelAttributes{Name: new(sourceID + ":" + name)},
+					Properties: &[]mrmodels.Properties{mrmodels.NewStringProperty("source_id", sourceID, false)},
+				})
+			}
+
+			sourceRepo := &MockCatalogSourceRepository{}
+			services := Services{
+				CatalogModelRepository:           trackingRepo,
+				CatalogArtifactRepository:        &MockCatalogArtifactRepository{},
+				CatalogModelArtifactRepository:   &MockCatalogModelArtifactRepository{},
+				CatalogMetricsArtifactRepository: &MockCatalogMetricsArtifactRepository{},
+				CatalogSourceRepository:          sourceRepo,
+				PropertyOptionsRepository:        &MockPropertyOptionsRepository{},
+			}
+
+			baseLoader := basecatalog.NewBaseLoader([]string{})
+			baseLoader.SetLeader(true)
+			loader := NewModelLoader(services, baseLoader)
+			require.NoError(t, loader.updateSources("test-path", &basecatalog.SourceConfig{
+				ModelCatalogs: []basecatalog.ModelSource{{
+					CatalogSource: apimodels.CatalogSource{Id: sourceID, Name: "Test", Enabled: new(true)},
+					Type:          providerName,
+				}},
+			}))
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			require.NoError(t, loader.PerformLeaderOperations(ctx, mapset.NewSet(sourceID)))
+
+			status := func() sharedmodels.SourceStatus {
+				statuses, err := sourceRepo.GetAllStatuses()
+				require.NoError(t, err)
+				return statuses[sourceID]
+			}
+
+			require.Eventually(t, func() bool { return status().Status != "" }, 3*time.Second, 10*time.Millisecond)
+			assert.Equal(t, tt.status, status().Status)
+			if tt.listingFails {
+				assert.Contains(t, status().Error, "orgb/keep-*")
+			}
+			assert.ElementsMatch(t, []int32{goneID, otherID}, trackingRepo.DeletedIDs())
+
+			// orgB no longer has the model.
+			orgBEmpty.Store(true)
+			orgBFails.Store(false)
+			require.Eventually(t, func() bool {
+				return status().Status == basecatalog.SourceStatusAvailable && slices.Contains(trackingRepo.DeletedIDs(), keptID)
+			}, 3*time.Second, 10*time.Millisecond)
+		})
+	}
 }

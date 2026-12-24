@@ -520,6 +520,8 @@ func (p *hfModelProvider) Models(ctx context.Context) (<-chan ModelProviderRecor
 // expandModelNames takes a list of model identifiers (which may include wildcards)
 // and returns a list of concrete model names by expanding any wildcard patterns.
 // Uses the same logic as FetchModelsForPreview.
+// If only some wildcard patterns fail, the other names are returned together
+// with a PartiallyAvailableError listing the failed patterns.
 func (p *hfModelProvider) expandModelNames(ctx context.Context, modelIdentifiers []string) ([]string, error) {
 	var allNames []string
 	var failedPatterns []string
@@ -566,6 +568,7 @@ func (p *hfModelProvider) expandModelNames(ctx context.Context, modelIdentifiers
 	} else if len(failedPatterns) > 0 {
 		// Some patterns failed but we have results - log warning and continue with partial results
 		glog.Warningf("Some wildcard patterns failed to expand and were skipped: %v", failedPatterns)
+		return allNames, &PartiallyAvailableError{FailedPatterns: failedPatterns}
 	}
 
 	return allNames, nil
@@ -574,7 +577,8 @@ func (p *hfModelProvider) expandModelNames(ctx context.Context, modelIdentifiers
 func (p *hfModelProvider) getModelsFromHF(ctx context.Context) ([]ModelProviderRecord, error) {
 	// First expand any wildcard patterns to concrete model names
 	expandedModels, err := p.expandModelNames(ctx, p.includedModels)
-	if err != nil {
+	var listErr *PartiallyAvailableError
+	if err != nil && !errors.As(err, &listErr) {
 		return nil, fmt.Errorf("failed to expand model patterns: %w", err)
 	}
 
@@ -647,8 +651,12 @@ func (p *hfModelProvider) getModelsFromHF(ctx context.Context) ([]ModelProviderR
 		records = append(records, record)
 	}
 
-	if len(failedModels) > 0 {
-		return records, &PartiallyAvailableError{FailedModels: failedModels}
+	if len(failedModels) > 0 || listErr != nil {
+		partialErr := &PartiallyAvailableError{FailedModels: failedModels}
+		if listErr != nil {
+			partialErr.FailedPatterns = listErr.FailedPatterns
+		}
+		return records, partialErr
 	}
 
 	return records, nil
