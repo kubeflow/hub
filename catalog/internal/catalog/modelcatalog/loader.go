@@ -293,12 +293,13 @@ func (l *ModelLoader) updateLabels(path string, config *basecatalog.SourceConfig
 func (l *ModelLoader) updateDatabase(ctx context.Context) error {
 	records := l.readProviderRecords(ctx)
 
-	// Hold a single write slot for the goroutine's lifetime so the WG counter
-	// never hits zero between iterations, preventing WaitForInflightWrites from
-	// falsely unblocking while the loop is still processing records.
+	// Hold a write slot until the first batch of every source is written, so that
+	// WaitForInflightWrites returns when the initial load is done. Not until this
+	// goroutine ends: most providers keep running, to send the later changes.
 	l.state.TrackWrite()
+	endInitialLoad := sync.OnceFunc(l.state.WriteComplete)
 	go func() {
-		defer l.state.WriteComplete()
+		defer endInitialLoad()
 		for record := range records {
 			// Check if we're still the leader before each write
 			if !l.state.ShouldWriteDatabase() {
@@ -313,6 +314,8 @@ func (l *ModelLoader) updateDatabase(ctx context.Context) error {
 			}
 
 			if record.Model == nil {
+				// Sent after the first batches, see readProviderRecords.
+				endInitialLoad()
 				continue
 			}
 			attr := record.Model.GetAttributes()
@@ -321,6 +324,13 @@ func (l *ModelLoader) updateDatabase(ctx context.Context) error {
 			}
 
 			func() {
+				// A reload cancels the context, then waits for the inflight writes: check
+				// the context again once this write is tracked.
+				l.state.TrackWrite()
+				defer l.state.WriteComplete()
+				if ctx.Err() != nil {
+					return
+				}
 
 				glog.Infof("Loading model %s with %d artifact(s)", *attr.Name, len(record.Artifacts))
 
@@ -382,11 +392,12 @@ func (l *ModelLoader) updateDatabase(ctx context.Context) error {
 }
 
 // readProviderRecords calls the provider for every merged source that hasn't
-// been loaded yet, and merges the returned channels together. The returned
-// channel is closed when the last provider channel is closed.
+// been loaded yet, and merges the returned channels together. A record without
+// a model follows the first batches of all the sources. The returned channel is
+// closed when the last provider channel is closed.
 func (l *ModelLoader) readProviderRecords(ctx context.Context) <-chan ModelProviderRecord {
 	ch := make(chan ModelProviderRecord)
-	var wg sync.WaitGroup
+	var wg, firstBatches sync.WaitGroup
 
 	// Get all sources from the merged collection.
 	// This allows sparse overrides to work: a user can enable a disabled source
@@ -441,8 +452,11 @@ func (l *ModelLoader) readProviderRecords(ctx context.Context) <-chan ModelProvi
 		credOpts := credentialOpts(source)
 
 		wg.Add(1)
+		firstBatches.Add(1)
 		go func(ctx context.Context, sourceID string, credOpts []basecatalog.SourceStatusOption) {
 			defer wg.Done()
+			firstBatchDone := sync.OnceFunc(firstBatches.Done)
+			defer firstBatchDone()
 
 			modelNames := []string{}
 			failedModels := []string{}
@@ -541,6 +555,7 @@ func (l *ModelLoader) readProviderRecords(ctx context.Context) <-chan ModelProvi
 
 					// Reset batch state for the next reload cycle.
 					failedModels = failedModels[:0]
+					firstBatchDone()
 
 					continue
 				}
@@ -563,6 +578,16 @@ func (l *ModelLoader) readProviderRecords(ctx context.Context) <-chan ModelProvi
 			}
 		}(ctx, source.Id, credOpts)
 	}
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		firstBatches.Wait()
+		select {
+		case ch <- ModelProviderRecord{}:
+		case <-ctx.Done():
+		}
+	}()
 
 	go func() {
 		defer close(ch)

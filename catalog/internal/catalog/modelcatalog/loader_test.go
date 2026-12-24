@@ -1018,3 +1018,77 @@ func TestOrphanCleanupPreservesFailedModels(t *testing.T) {
 	deletedIDs := trackingRepo.DeletedIDs()
 	assert.NotContains(t, deletedIDs, failedID, "failed model should be preserved during partial sync, not deleted as orphan")
 }
+
+// gatedModelRepository announces each save, and holds it until it is released.
+type gatedModelRepository struct {
+	MockCatalogModelRepository
+	started, release chan struct{}
+}
+
+func (r *gatedModelRepository) Save(model models.CatalogModel) (models.CatalogModel, error) {
+	r.started <- struct{}{}
+	<-r.release
+	return r.MockCatalogModelRepository.Save(model)
+}
+
+// TestInitialLoadEndsBeforeProviders verifies that WaitForInflightWrites returns when the first
+// models are saved, although the provider keeps running to send the later changes.
+func TestInitialLoadEndsBeforeProviders(t *testing.T) {
+	const sourceID = "watched-source"
+
+	fileChanged := make(chan struct{})
+	require.NoError(t, RegisterModelProvider("watching-provider", func(ctx context.Context, source *basecatalog.ModelSource, reldir string) (<-chan ModelProviderRecord, error) {
+		ch := make(chan ModelProviderRecord)
+		go func() {
+			defer close(ch)
+			for {
+				ch <- ModelProviderRecord{Model: &models.CatalogModelImpl{Attributes: &models.CatalogModelAttributes{Name: new("model")}}}
+				ch <- ModelProviderRecord{}
+				select {
+				case <-fileChanged:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+		return ch, nil
+	}))
+
+	modelRepo := &gatedModelRepository{started: make(chan struct{}), release: make(chan struct{})}
+	services := Services{
+		CatalogModelRepository:           modelRepo,
+		CatalogArtifactRepository:        &MockCatalogArtifactRepository{},
+		CatalogModelArtifactRepository:   &MockCatalogModelArtifactRepository{},
+		CatalogMetricsArtifactRepository: &MockCatalogMetricsArtifactRepository{},
+		CatalogSourceRepository:          &MockCatalogSourceRepository{},
+		PropertyOptionsRepository:        &MockPropertyOptionsRepository{},
+	}
+	baseLoader := basecatalog.NewBaseLoader([]string{})
+	baseLoader.SetLeader(true)
+	loader := NewModelLoader(services, baseLoader)
+	require.NoError(t, loader.updateSources("test-path", &basecatalog.SourceConfig{
+		ModelCatalogs: []basecatalog.ModelSource{
+			{CatalogSource: apimodels.CatalogSource{Id: sourceID, Name: "Watched"}, Type: "watching-provider"},
+		},
+	}))
+	writesEnd := func(timeout time.Duration) bool {
+		start := time.Now()
+		baseLoader.WaitForInflightWrites(timeout)
+		return time.Since(start) < timeout
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	require.NoError(t, loader.PerformLeaderOperations(ctx, mapset.NewSet(sourceID)))
+
+	<-modelRepo.started
+	assert.False(t, writesEnd(100*time.Millisecond), "the first model is not saved yet")
+	modelRepo.release <- struct{}{}
+	assert.True(t, writesEnd(5*time.Second), "the initial load is done")
+
+	fileChanged <- struct{}{}
+	<-modelRepo.started
+	assert.False(t, writesEnd(100*time.Millisecond), "the later changes are waited for too")
+	modelRepo.release <- struct{}{}
+	assert.True(t, writesEnd(5*time.Second), "the change is saved")
+}
