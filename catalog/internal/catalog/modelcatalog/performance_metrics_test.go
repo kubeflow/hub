@@ -2286,3 +2286,34 @@ func TestSecurityDuplicateIDDeduplication(t *testing.T) {
 		}
 	})
 }
+
+func TestMetricsArtifacts_NullAndNestedValues(t *testing.T) {
+	record := []byte(`{"id": "r1", "model_id": "m1", "ttft_p90": 12.5, "cold_start": null, "args": ["--a", "--b"], "accelerator": {"type": "H100", "count": 2}}`)
+	expected := map[string]string{
+		"id":          "r1",
+		"model_id":    "m1",
+		"args":        `["--a","--b"]`,
+		"accelerator": `{"count":2,"type":"H100"}`,
+	}
+
+	var perfRecord performanceRecord
+	require.NoError(t, json.Unmarshal(record, &perfRecord))
+	var secRecord securityEvaluationRecord
+	require.NoError(t, json.Unmarshal(record, &secRecord))
+
+	for name, artifact := range map[string]*models.CatalogMetricsArtifactImpl{
+		"performance": createPerformanceArtifact(perfRecord, 1, 100, nil, nil),
+		"security":    createSecurityArtifact(secRecord, 1, 100, nil, nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			texts := map[string]string{}
+			for _, prop := range *artifact.CustomProperties {
+				if prop.StringValue != nil {
+					texts[prop.Name] = *prop.StringValue
+				}
+			}
+			assert.Equal(t, expected, texts)
+			assert.Len(t, *artifact.CustomProperties, len(expected)+1, "the values in text and ttft_p90")
+		})
+	}
+}

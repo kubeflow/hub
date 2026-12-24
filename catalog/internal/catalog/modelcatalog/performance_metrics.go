@@ -807,14 +807,7 @@ func createEvaluationArtifact(evalRecord evaluationRecord, typeID int32) *dbmode
 				property.StringValue = &stringValue
 			}
 		default:
-			encoded, err := json.Marshal(typedValue)
-			if err != nil {
-				stringValue := fmt.Sprintf("%v", typedValue)
-				property.StringValue = &stringValue
-			} else {
-				stringValue := string(encoded)
-				property.StringValue = &stringValue
-			}
+			property.StringValue = new(jsonText(typedValue))
 		}
 		customProperties = append(customProperties, property)
 	}
@@ -831,6 +824,15 @@ func createEvaluationArtifact(evalRecord evaluationRecord, typeID int32) *dbmode
 		Properties:       &properties,
 		CustomProperties: &customProperties,
 	}
+}
+
+// jsonText returns a list or an object of a record as JSON, for a string property.
+func jsonText(value any) string {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Sprintf("%v", value)
+	}
+	return string(encoded)
 }
 
 // createPerformanceArtifact creates a metrics artifact from performance record
@@ -878,6 +880,10 @@ func createPerformanceArtifact(perfRecord performanceRecord, modelID int32, type
 
 	// Add all fields from the performance record as custom properties
 	for key, value := range perfRecord.CustomProperties {
+		if value == nil {
+			continue
+		}
+
 		prop := models.Properties{Name: key}
 
 		// Handle different value types
@@ -904,9 +910,7 @@ func createPerformanceArtifact(perfRecord performanceRecord, modelID int32, type
 				prop.StringValue = &strVal
 			}
 		default:
-			// Convert other types to string representation
-			strVal := fmt.Sprintf("%v", v)
-			prop.StringValue = &strVal
+			prop.StringValue = new(jsonText(v))
 		}
 
 		customProperties = append(customProperties, prop)
@@ -1002,6 +1006,10 @@ func createSecurityArtifact(secRecord securityEvaluationRecord, modelID int32, t
 	customProperties := []models.Properties{}
 
 	for key, value := range secRecord.CustomProperties {
+		if value == nil {
+			continue
+		}
+
 		prop := models.Properties{Name: key}
 
 		switch v := value.(type) {
@@ -1026,8 +1034,7 @@ func createSecurityArtifact(secRecord securityEvaluationRecord, modelID int32, t
 				prop.StringValue = &strVal
 			}
 		default:
-			strVal := fmt.Sprintf("%v", v)
-			prop.StringValue = &strVal
+			prop.StringValue = new(jsonText(v))
 		}
 
 		customProperties = append(customProperties, prop)
