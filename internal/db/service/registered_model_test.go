@@ -1,6 +1,7 @@
 package service_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -388,5 +389,34 @@ func TestRegisteredModelRepository(t *testing.T) {
 		require.NotNil(t, retrieved.GetCustomProperties())
 		require.Len(t, *retrieved.GetCustomProperties(), 1)
 		assert.Equal(t, 0.99, *(*retrieved.GetCustomProperties())[0].DoubleValue)
+	})
+
+	t.Run("TestListLoadsPropertiesInOneQuery", func(t *testing.T) {
+		for i := range 3 {
+			name := fmt.Sprintf("batched-model-%d", i)
+			_, err := repo.Save(&models.RegisteredModelImpl{
+				TypeID:           new(int32(typeID)),
+				Attributes:       &models.RegisteredModelAttributes{Name: new(name)},
+				CustomProperties: &[]models.Properties{{Name: "batched-owner", StringValue: new(name)}},
+			})
+			require.NoError(t, err)
+		}
+
+		propertyQueries := testutils.CountQueries(t, sharedDB, schema.TableNameContextProperty)
+
+		result, err := repo.List(models.RegisteredModelListOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, 1, *propertyQueries, "property queries must not grow with the number of models")
+
+		found := 0
+		for _, model := range result.Items {
+			for _, prop := range *model.GetCustomProperties() {
+				if prop.Name == "batched-owner" {
+					assert.Equal(t, *model.GetAttributes().Name, *prop.StringValue)
+					found++
+				}
+			}
+		}
+		assert.Equal(t, 3, found)
 	})
 }

@@ -3,6 +3,7 @@ package repository
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/kubeflow/hub/internal/platform/db/dbutil"
@@ -176,14 +177,18 @@ func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) List(listOptions
 		}
 	}
 
-	for _, se := range schemaEntities {
-		var properties []TProp
-		entityID := r.getEntityID(se)
-		if err := r.config.DB.Where(r.config.PropertyFieldName+" = ?", entityID).Find(&properties).Error; err != nil {
-			return nil, fmt.Errorf("error getting properties by %s id: %w", r.config.EntityName, err)
-		}
+	entityIDs := make([]int32, len(schemaEntities))
+	for i, se := range schemaEntities {
+		entityIDs[i] = r.getEntityID(se)
+	}
 
-		e := r.config.SchemaToEntity(se, properties)
+	propertiesByEntityID, err := FindPropertiesByEntityIDs[TProp](r.config.DB, r.config.PropertyFieldName, entityIDs)
+	if err != nil {
+		return nil, fmt.Errorf("error getting properties by %s id: %w", r.config.EntityName, err)
+	}
+
+	for i, se := range schemaEntities {
+		e := r.config.SchemaToEntity(se, propertiesByEntityID[entityIDs[i]])
 		entities = append(entities, e)
 	}
 
@@ -206,6 +211,30 @@ func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) List(listOptions
 	list.Size = int32(len(entities))
 
 	return &list, nil
+}
+
+// propertyBatchSize caps the IDs bound to one IN clause: a list without a page size
+// returns every entity, and MySQL and PostgreSQL reject more than 65535 parameters.
+const propertyBatchSize = 1000
+
+// FindPropertiesByEntityIDs loads the properties of all the given entities, grouped by
+// entity ID, with one query per batch of IDs instead of one query per entity.
+func FindPropertiesByEntityIDs[TProp PropertyEntity](db *gorm.DB, propertyFieldName string, entityIDs []int32) (map[int32][]TProp, error) {
+	propertiesByEntityID := make(map[int32][]TProp, len(entityIDs))
+
+	for batch := range slices.Chunk(entityIDs, propertyBatchSize) {
+		var properties []TProp
+		if err := db.Where(propertyFieldName+" IN ?", batch).Find(&properties).Error; err != nil {
+			return nil, err
+		}
+
+		for _, prop := range properties {
+			entityID := getPropertyEntityID(prop)
+			propertiesByEntityID[entityID] = append(propertiesByEntityID[entityID], prop)
+		}
+	}
+
+	return propertiesByEntityID, nil
 }
 
 func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) Save(e TEntity, parentResourceID *int32) (TEntity, error) {
@@ -417,7 +446,7 @@ func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) handleProperties
 			// Use explicit WHERE (all 3 PK columns) and select only value columns to avoid GORM
 			// skipping is_custom_property=false in WHERE (zero-value bool).
 			if err := tx.Where(r.config.PropertyFieldName+" = ? AND name = ? AND is_custom_property = ?",
-				r.getPropertyEntityID(prop), r.getPropertyName(prop), r.getPropertyIsCustom(prop)).
+				getPropertyEntityID(prop), r.getPropertyName(prop), r.getPropertyIsCustom(prop)).
 				Select("int_value", "double_value", "string_value", "bool_value", "byte_value", "proto_value").
 				Updates(prop).Error; err != nil {
 				return fmt.Errorf("error updating property %s: %w", r.getPropertyName(prop), err)
@@ -437,7 +466,7 @@ func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) handleProperties
 func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) propertiesMatch(prop1, prop2 TProp) bool {
 	return r.getPropertyName(prop1) == r.getPropertyName(prop2) &&
 		r.getPropertyIsCustom(prop1) == r.getPropertyIsCustom(prop2) &&
-		r.getPropertyEntityID(prop1) == r.getPropertyEntityID(prop2)
+		getPropertyEntityID(prop1) == getPropertyEntityID(prop2)
 }
 
 func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) getPropertyName(prop TProp) string {
@@ -466,7 +495,7 @@ func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) getPropertyIsCus
 	}
 }
 
-func (r *GenericRepository[TEntity, TSchema, TProp, TListOpts]) getPropertyEntityID(prop TProp) int32 {
+func getPropertyEntityID[TProp PropertyEntity](prop TProp) int32 {
 	switch p := any(prop).(type) {
 	case schema.ArtifactProperty:
 		return p.ArtifactID

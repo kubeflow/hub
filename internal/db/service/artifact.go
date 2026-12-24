@@ -7,6 +7,7 @@ import (
 	"github.com/kubeflow/hub/internal/db/filter"
 	"github.com/kubeflow/hub/internal/db/models"
 	"github.com/kubeflow/hub/internal/platform/datastore"
+	"github.com/kubeflow/hub/internal/platform/db/repository"
 	"github.com/kubeflow/hub/internal/platform/db/schema"
 	"github.com/kubeflow/hub/internal/platform/db/scopes"
 	"github.com/kubeflow/hub/internal/platform/db/utils"
@@ -127,13 +128,18 @@ func (r *ArtifactRepositoryImpl) List(listOptions models.ArtifactListOptions) (*
 		}
 	}
 
-	for _, artifactArt := range artifactsArt {
-		properties := []schema.ArtifactProperty{}
-		if err := r.db.Where("artifact_id = ?", artifactArt.ID).Find(&properties).Error; err != nil {
-			return nil, fmt.Errorf("error getting properties by artifact id: %w", err)
-		}
+	artifactIDs := make([]int32, len(artifactsArt))
+	for i, artifactArt := range artifactsArt {
+		artifactIDs[i] = artifactArt.ID
+	}
 
-		artifact, err := r.mapDataLayerToArtifact(artifactArt, properties)
+	propertiesByArtifactID, err := repository.FindPropertiesByEntityIDs[schema.ArtifactProperty](r.db, "artifact_id", artifactIDs)
+	if err != nil {
+		return nil, fmt.Errorf("error getting properties by artifact id: %w", err)
+	}
+
+	for _, artifactArt := range artifactsArt {
+		artifact, err := r.mapDataLayerToArtifact(artifactArt, propertiesByArtifactID[artifactArt.ID])
 		if err != nil {
 			return nil, fmt.Errorf("error mapping artifact: %w", err)
 		}

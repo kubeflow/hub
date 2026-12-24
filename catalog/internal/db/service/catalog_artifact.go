@@ -197,14 +197,19 @@ func (r *CatalogArtifactRepositoryImpl) List(listOptions models.CatalogArtifactL
 		}
 	}
 
+	artifactIDs := make([]int32, len(artifactsArt))
+	for i, artifactArt := range artifactsArt {
+		artifactIDs[i] = artifactArt.ID
+	}
+
+	propertiesByArtifactID, err := service.FindPropertiesByEntityIDs[schema.ArtifactProperty](r.db, "artifact_id", artifactIDs)
+	if err != nil {
+		return nil, fmt.Errorf("error getting properties by artifact id: %w", err)
+	}
+
 	// Map each artifact with its properties
 	for _, artifactArt := range artifactsArt {
-		properties := []schema.ArtifactProperty{}
-		if err := r.db.Where("artifact_id = ?", artifactArt.ID).Find(&properties).Error; err != nil {
-			return nil, fmt.Errorf("error getting properties by artifact id: %w", err)
-		}
-
-		artifact, err := r.mapDataLayerToCatalogArtifact(artifactArt, properties)
+		artifact, err := r.mapDataLayerToCatalogArtifact(artifactArt, propertiesByArtifactID[artifactArt.ID])
 		if err != nil {
 			return nil, fmt.Errorf("error mapping catalog artifact: %w", err)
 		}
