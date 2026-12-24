@@ -3618,3 +3618,66 @@ func TestGetModelArtifactsWithFilterQuery(t *testing.T) {
 			"each page should return a different item")
 	})
 }
+
+func TestDataSetNameScopedToParent(t *testing.T) {
+	service, cleanup := SetupModelRegistryService(t)
+	defer cleanup()
+
+	experiment, err := service.UpsertExperiment(&openapi.Experiment{Name: "dataset-scope-experiment"})
+	require.NoError(t, err)
+	newRun := func(name string) string {
+		run, err := service.UpsertExperimentRun(&openapi.ExperimentRun{Name: &name}, experiment.Id)
+		require.NoError(t, err)
+		return *run.Id
+	}
+	model, err := service.UpsertRegisteredModel(&openapi.RegisteredModel{Name: "dataset-scope-model"})
+	require.NoError(t, err)
+	version, err := service.UpsertModelVersion(&openapi.ModelVersion{Name: "v1"}, model.Id)
+	require.NoError(t, err)
+
+	dataSet := func() *openapi.Artifact {
+		return &openapi.Artifact{DataSet: &openapi.DataSet{Name: new("train")}}
+	}
+	runId := newRun("run-1")
+
+	t.Run("same name under one experiment run conflicts", func(t *testing.T) {
+		created, err := service.UpsertExperimentRunArtifact(dataSet(), runId)
+		require.NoError(t, err)
+		assert.Equal(t, "train", *created.DataSet.Name)
+
+		_, err = service.UpsertExperimentRunArtifact(dataSet(), runId)
+		require.ErrorIs(t, err, api.ErrConflict)
+
+		update := dataSet()
+		update.DataSet.Id = created.DataSet.Id
+		update.DataSet.Description = new("updated")
+		updated, err := service.UpsertExperimentRunArtifact(update, runId)
+		require.NoError(t, err)
+		assert.Equal(t, "train", *updated.DataSet.Name)
+
+		found, err := service.GetArtifactByParams(new("train"), &runId, nil)
+		require.NoError(t, err)
+		assert.Equal(t, *created.DataSet.Id, *found.DataSet.Id)
+		assert.Equal(t, "updated", *found.DataSet.Description)
+	})
+
+	t.Run("same name under one model version conflicts", func(t *testing.T) {
+		_, err := service.UpsertModelVersionArtifact(dataSet(), *version.Id)
+		require.NoError(t, err)
+		_, err = service.UpsertModelVersionArtifact(dataSet(), *version.Id)
+		require.ErrorIs(t, err, api.ErrConflict)
+	})
+
+	t.Run("same name under another experiment run is allowed", func(t *testing.T) {
+		_, err := service.UpsertExperimentRunArtifact(dataSet(), newRun("run-2"))
+		require.NoError(t, err)
+	})
+
+	t.Run("same name without a parent is allowed", func(t *testing.T) {
+		first, err := service.UpsertArtifact(dataSet())
+		require.NoError(t, err)
+		second, err := service.UpsertArtifact(dataSet())
+		require.NoError(t, err)
+		assert.NotEqual(t, *first.DataSet.Id, *second.DataSet.Id)
+	})
+}

@@ -185,7 +185,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 			ds = &withNotEditable
 		}
 
-		dataSetEntity, err := b.mapper.MapFromDataSet(ds)
+		dataSetEntity, err := b.mapper.MapFromDataSet(ds, parentResourceId)
 		if err != nil {
 			return nil, fmt.Errorf("%v: %w", err, api.ErrBadRequest)
 		}
