@@ -580,8 +580,14 @@ func processModelArtifactsBatch(dirPath string, modelID int32, modelName string,
 		}
 	}
 
-	// Check performance artifacts
+	// Check performance artifacts; one duplicate would make the insert of the whole batch fail
+	seenPerformanceIDs := make(map[string]bool, len(performanceRecords))
 	for _, perfRecord := range performanceRecords {
+		if seenPerformanceIDs[perfRecord.ID] {
+			glog.Warningf("Duplicate performance artifact ID %s in file, skipping", perfRecord.ID)
+			continue
+		}
+		seenPerformanceIDs[perfRecord.ID] = true
 		if !existingArtifactsMap[perfRecord.ID] {
 			artifact := createPerformanceArtifact(perfRecord, modelID, metricsArtifactTypeID, nil, nil)
 			artifactsToInsert = append(artifactsToInsert, artifact)
