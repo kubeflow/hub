@@ -27,6 +27,12 @@ func CreateNamePaginationToken(entityID int32, name *string) string {
 	return scopes.CreateNextPageToken(entityID, fmt.Sprintf("%d", entityID))
 }
 
+// DisplayNameExpr returns the SQL expression for the name that users see: models and
+// agents are stored as "sourceId:name", and the source ID is not part of their name.
+func DisplayNameExpr(tableName string) string {
+	return fmt.Sprintf("COALESCE(NULLIF(SUBSTRING(%s.name FROM STRPOS(%s.name, ':') + 1), ''), %s.name)", tableName, tableName, tableName)
+}
+
 // ApplyNameOrdering applies NAME-based ordering with cursor pagination to a query.
 // This handles the catalog-specific NAME ordering which requires string comparison
 // in WHERE clauses (not integer casting like standard pagination).
@@ -50,7 +56,7 @@ func ApplyNameOrdering(query *gorm.DB, tableName string, sortOrder string, nextP
 
 	var nameExpr string
 	if stripSourcePrefix {
-		nameExpr = fmt.Sprintf("COALESCE(NULLIF(SUBSTRING(%s.name FROM STRPOS(%s.name, ':') + 1), ''), %s.name)", tableName, tableName, tableName)
+		nameExpr = DisplayNameExpr(tableName)
 	} else {
 		nameExpr = fmt.Sprintf("%s.name", tableName)
 	}

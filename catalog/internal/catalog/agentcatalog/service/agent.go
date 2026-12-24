@@ -163,7 +163,7 @@ func applyAgentListFilters(query *gorm.DB, listOptions *models.AgentListOptions)
 		queryPattern := fmt.Sprintf("%%%s%%", strings.ToLower(*listOptions.Query))
 		propertyTable := utils.GetTableName(query.Statement.DB, &schema.ContextProperty{})
 
-		nameCondition := fmt.Sprintf("LOWER(%s.name) LIKE ?", contextTable)
+		nameCondition := fmt.Sprintf("LOWER(%s) LIKE ?", pagination.DisplayNameExpr(contextTable))
 
 		propertyCondition := fmt.Sprintf(
 			"EXISTS (SELECT 1 FROM %s cp WHERE cp.context_id = %s.id AND cp.name IN (?, ?, ?) AND LOWER(cp.string_value) LIKE ?)",

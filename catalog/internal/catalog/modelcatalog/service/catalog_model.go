@@ -308,7 +308,7 @@ func applyCatalogModelListFilters(query *gorm.DB, listOptions *models.CatalogMod
 		propertyTable := utils.GetTableName(query.Statement.DB, &schema.ContextProperty{})
 
 		// Search in name (context table)
-		nameCondition := fmt.Sprintf("LOWER(%s.name) LIKE ?", contextTable)
+		nameCondition := fmt.Sprintf("LOWER(%s) LIKE ?", catpagination.DisplayNameExpr(contextTable))
 
 		// Search in description, provider, libraryName properties
 		propertyCondition := fmt.Sprintf("EXISTS (SELECT 1 FROM %s cp WHERE cp.context_id = %s.id AND cp.name IN (?, ?, ?) AND LOWER(cp.string_value) LIKE ?)",
