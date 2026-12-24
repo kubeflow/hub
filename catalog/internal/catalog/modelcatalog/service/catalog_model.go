@@ -310,7 +310,7 @@ func applyCatalogModelListFilters(query *gorm.DB, listOptions *models.CatalogMod
 		// Search in name (context table)
 		nameCondition := fmt.Sprintf("LOWER(%s.name) LIKE ?", contextTable)
 
-		// Search in description, provider, libraryName properties
+		// Search in description, provider, library_name properties
 		propertyCondition := fmt.Sprintf("EXISTS (SELECT 1 FROM %s cp WHERE cp.context_id = %s.id AND cp.name IN (?, ?, ?) AND LOWER(cp.string_value) LIKE ?)",
 			propertyTable, contextTable)
 
@@ -320,7 +320,7 @@ func applyCatalogModelListFilters(query *gorm.DB, listOptions *models.CatalogMod
 
 		query = query.Where(fmt.Sprintf("(%s OR %s OR %s)", nameCondition, propertyCondition, tasksCondition),
 			queryPattern,                                           // for name
-			"description", "provider", "libraryName", queryPattern, // for properties
+			"description", "provider", "library_name", queryPattern, // for properties
 			"tasks", "validated_tasks", queryPattern, // for tasks and validated_tasks
 		)
 	}

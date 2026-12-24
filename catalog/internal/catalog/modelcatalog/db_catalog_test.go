@@ -366,6 +366,7 @@ func TestDBCatalog(t *testing.T) {
 				{Name: "source_id", StringValue: new("query-test-source")},
 				{Name: "description", StringValue: new("Deep learning model for image classification")},
 				{Name: "provider", StringValue: new("PyTorch")},
+				{Name: "library_name", StringValue: new("timm")},
 				{Name: "tasks", StringValue: new(`["image-classification", "computer-vision"]`)},
 			},
 		}
@@ -408,6 +409,14 @@ func TestDBCatalog(t *testing.T) {
 
 		assert.Equal(t, int32(1), result.Size, "Should return 1 model from 'OpenAI' provider")
 		assert.Contains(t, result.Items[0].Name, "GPT", "Should contain GPT model")
+
+		// Test query filtering by library name
+		params.Query = "timm"
+		result, err = dbCatalog.ListModels(ctx, params)
+		require.NoError(t, err)
+
+		require.Equal(t, int32(1), result.Size, "Should return 1 model that uses the 'timm' library")
+		assert.Contains(t, result.Items[0].Name, "ResNet", "Should contain ResNet model")
 
 		// Test query filtering that should match multiple models
 		params.Query = "model"
