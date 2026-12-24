@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kubeflow/hub/internal/platform/db/schema"
+	"github.com/kubeflow/hub/internal/testutils"
 	"github.com/kubeflow/hub/pkg/api"
 	"github.com/kubeflow/hub/pkg/openapi"
 	"github.com/stretchr/testify/assert"
@@ -590,6 +592,50 @@ func TestGetModelVersionByInferenceService(t *testing.T) {
 		assert.Error(t, err)
 		assert.Nil(t, result)
 	})
+}
+
+func TestGetByInferenceServiceLoadsOnlyWhatItReturns(t *testing.T) {
+	db, cleanup := setupTestDB(t)
+	defer cleanup()
+	service := createModelRegistryService(t, db)
+
+	registeredModel, err := service.UpsertRegisteredModel(&openapi.RegisteredModel{Name: "model"})
+	require.NoError(t, err)
+	var latestVersion *openapi.ModelVersion
+	for _, name := range []string{"v1", "v2", "v3"} {
+		latestVersion, err = service.UpsertModelVersion(&openapi.ModelVersion{Name: name}, registeredModel.Id)
+		require.NoError(t, err)
+	}
+	// The latest version is the last one created, also when all were created in the same millisecond.
+	require.NoError(t, db.Model(&schema.Context{}).Where("id > 0").Update("create_time_since_epoch", 1).Error)
+
+	for _, name := range []string{"model.onnx", "model.pt"} {
+		_, err = service.UpsertModelVersionArtifact(&openapi.Artifact{ModelArtifact: &openapi.ModelArtifact{Name: &name}}, *latestVersion.Id)
+		require.NoError(t, err)
+	}
+
+	servingEnvironment, err := service.UpsertServingEnvironment(&openapi.ServingEnvironment{Name: "env"})
+	require.NoError(t, err)
+	inferenceService, err := service.UpsertInferenceService(&openapi.InferenceService{
+		Name:                 new("inference-service"),
+		ServingEnvironmentId: *servingEnvironment.Id,
+		RegisteredModelId:    *registeredModel.Id,
+	})
+	require.NoError(t, err)
+
+	// The properties are read for each entity that is loaded.
+	loadedContexts := testutils.CountQueries(t, db, schema.TableNameContextProperty)
+	loadedArtifacts := testutils.CountQueries(t, db, schema.TableNameArtifactProperty)
+
+	version, err := service.GetModelVersionByInferenceService(*inferenceService.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "v3", version.Name)
+	assert.Equal(t, 2, *loadedContexts, "only the inference service and its latest version should be loaded")
+
+	artifact, err := service.GetModelArtifactByInferenceService(*inferenceService.Id)
+	require.NoError(t, err)
+	assert.Equal(t, "model.onnx", *artifact.Name)
+	assert.Equal(t, 1, *loadedArtifacts, "only the first artifact should be loaded")
 }
 
 func TestGetModelVersionByParams(t *testing.T) {
