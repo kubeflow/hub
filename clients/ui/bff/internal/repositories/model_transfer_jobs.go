@@ -54,12 +54,11 @@ func recoverEnumFromAnnotation[T ~string](target *T, annotations map[string]stri
 	}
 }
 
+// isK8sJobFailed reports whether the Job itself has failed. Failed pods alone do not
+// count: they are replaced until backoffLimit is reached.
 func isK8sJobFailed(job *batchv1.Job) bool {
 	if job == nil {
 		return false
-	}
-	if job.Status.Failed > 0 {
-		return true
 	}
 	for _, c := range job.Status.Conditions {
 		if c.Type == batchv1.JobFailed && c.Status == corev1.ConditionTrue {
@@ -123,6 +122,7 @@ func (m *ModelRegistryRepository) GetAllModelTransferJobs(ctx context.Context, c
 		}
 
 		podErrorsByJob := make(map[string]string)
+		stuckJobs := make(map[string]bool)
 		podTerminationByJob := make(map[string]*terminationResult)
 
 		for ns, jobNames := range jobNamesByNamespace {
@@ -149,11 +149,12 @@ func (m *ModelRegistryRepository) GetAllModelTransferJobs(ctx context.Context, c
 								msg = reason
 							}
 							podErrorsByJob[key] = fmt.Sprintf("%s: %s", reason, msg)
+							stuckJobs[key] = true
 							break
 						}
 					}
 					if cs.State.Terminated != nil {
-						if cs.State.Terminated.ExitCode != 0 {
+						if cs.State.Terminated.ExitCode != 0 && !stuckJobs[key] {
 							msg := cs.State.Terminated.Message
 							if msg == "" {
 								msg = cs.State.Terminated.Reason
@@ -175,12 +176,14 @@ func (m *ModelRegistryRepository) GetAllModelTransferJobs(ctx context.Context, c
 		for i := range transferJobs {
 			key := transferJobs[i].Namespace + "/" + transferJobs[i].Name
 			if errMsg, ok := podErrorsByJob[key]; ok {
-				if transferJobs[i].ErrorMessage == "" {
-					transferJobs[i].ErrorMessage = errMsg
-				}
-				if transferJobs[i].Status == models.ModelTransferJobStatusRunning ||
-					transferJobs[i].Status == models.ModelTransferJobStatusPending {
+				// A pod that cannot start will not recover on its own.
+				if stuckJobs[key] && (transferJobs[i].Status == models.ModelTransferJobStatusRunning ||
+					transferJobs[i].Status == models.ModelTransferJobStatusPending) {
 					transferJobs[i].Status = models.ModelTransferJobStatusFailed
+				}
+				// Pods from earlier attempts stay around after a retry or a success.
+				if transferJobs[i].Status == models.ModelTransferJobStatusFailed && transferJobs[i].ErrorMessage == "" {
+					transferJobs[i].ErrorMessage = errMsg
 				}
 			}
 			if result, ok := podTerminationByJob[key]; ok {
@@ -972,9 +975,9 @@ func convertK8sJobToModel(job *batchv1.Job) models.ModelTransferJob {
 	status := models.ModelTransferJobStatusPending
 	if job.Status.Succeeded > 0 {
 		status = models.ModelTransferJobStatusCompleted
-	} else if job.Status.Failed > 0 {
+	} else if isK8sJobFailed(job) {
 		status = models.ModelTransferJobStatusFailed
-	} else if job.Status.Active > 0 {
+	} else if job.Status.Active > 0 || job.Status.Failed > 0 {
 		status = models.ModelTransferJobStatusRunning
 	}
 
