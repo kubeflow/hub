@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/kubeflow/hub/internal/platform/apiutils"
 	"github.com/kubeflow/hub/internal/converter"
@@ -238,7 +239,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 			// For new metrics (no ID), check if a metric with the same name already exists
 			// in the same parent context - similar to MLMD behavior
 			if parentResourceId != nil && me.Name != nil {
-				existing, err := b.getArtifactByParams(me.Name, parentResourceId, nil, string(openapi.ARTIFACTTYPEQUERYPARAM_METRIC))
+				existing, err := b.getArtifactByParams(me.Name, parentResourceId, nil, openapi.ARTIFACTTYPEQUERYPARAM_METRIC)
 				if err == nil && existing != nil && existing.Metric != nil {
 					// Metric with same name exists, update it instead of creating new one
 					withNotEditable, err := b.mapper.UpdateExistingMetric(converter.NewOpenapiUpdateWrapper(existing.Metric, me))
@@ -309,7 +310,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 			// For new parameters (no ID), check if a parameter with the same name already exists
 			// in the same parent context - similar to metric behavior
 			if parentResourceId != nil && pa.Name != nil {
-				existing, err := b.getArtifactByParams(pa.Name, parentResourceId, nil, "parameter")
+				existing, err := b.getArtifactByParams(pa.Name, parentResourceId, nil, openapi.ARTIFACTTYPEQUERYPARAM_PARAMETER)
 				if err == nil && existing != nil && existing.Parameter != nil {
 					// Parameter with same name exists, update it instead of creating new one
 					withNotEditable, err := b.mapper.UpdateExistingParameter(converter.NewOpenapiUpdateWrapper(existing.Parameter, pa))
@@ -422,7 +423,7 @@ func (b *ModelRegistryService) GetArtifactById(id string) (*openapi.Artifact, er
 	return b.getArtifact(id)
 }
 
-func (b *ModelRegistryService) getArtifactByParams(artifactName *string, parentResourceId *string, externalId *string, artifactType string) (*openapi.Artifact, error) {
+func (b *ModelRegistryService) getArtifactByParams(artifactName *string, parentResourceId *string, externalId *string, artifactType openapi.ArtifactTypeQueryParam) (*openapi.Artifact, error) {
 	if (artifactName == nil || parentResourceId == nil) && externalId == nil {
 		return nil, fmt.Errorf("invalid parameters call, supply either (artifactName and parentResourceId), or externalId: %w", api.ErrBadRequest)
 	}
@@ -436,25 +437,33 @@ func (b *ModelRegistryService) getArtifactByParams(artifactName *string, parentR
 		}
 	}
 
-	artifacts, err := b.artifactRepository.List(models.ArtifactListOptions{
+	listOptions := models.ArtifactListOptions{
 		Name:             artifactName,
 		ExternalID:       externalId,
 		ParentResourceID: parentResourceID,
-	})
+	}
+
+	typeLabel := ""
+	if artifactType != "" {
+		// A name is unique per artifact type only: the same parent can hold a metric and a
+		// parameter with the same name. An external ID is unique across all types.
+		if artifactName != nil {
+			listOptions.ArtifactType = (*string)(&artifactType)
+		}
+		typeLabel = strings.TrimSuffix(string(artifactType), "-artifact") + " "
+	}
+
+	artifacts, err := b.artifactRepository.List(listOptions)
 	if err != nil {
 		return nil, err
 	}
 
-	if artifactType != "" {
-		artifactType += " "
-	}
-
 	if len(artifacts.Items) == 0 {
-		return nil, fmt.Errorf("no %sartifacts found for name=%v, parentResourceId=%v, externalId=%v: %w", artifactType, apiutils.ZeroIfNil(artifactName), apiutils.ZeroIfNil(parentResourceId), apiutils.ZeroIfNil(externalId), api.ErrNotFound)
+		return nil, fmt.Errorf("no %sartifacts found for name=%v, parentResourceId=%v, externalId=%v: %w", typeLabel, apiutils.ZeroIfNil(artifactName), apiutils.ZeroIfNil(parentResourceId), apiutils.ZeroIfNil(externalId), api.ErrNotFound)
 	}
 
 	if len(artifacts.Items) > 1 {
-		return nil, fmt.Errorf("multiple %sartifacts found for name=%v, parentResourceId=%v, externalId=%v: %w", artifactType, apiutils.ZeroIfNil(artifactName), apiutils.ZeroIfNil(parentResourceId), apiutils.ZeroIfNil(externalId), api.ErrNotFound)
+		return nil, fmt.Errorf("multiple %sartifacts found for name=%v, parentResourceId=%v, externalId=%v: %w", typeLabel, apiutils.ZeroIfNil(artifactName), apiutils.ZeroIfNil(parentResourceId), apiutils.ZeroIfNil(externalId), api.ErrNotFound)
 	}
 
 	mappedArtifact, err := b.mapper.MapToArtifact(artifacts.Items[0])
@@ -571,7 +580,7 @@ func (b *ModelRegistryService) GetModelArtifactByInferenceService(inferenceServi
 }
 
 func (b *ModelRegistryService) GetModelArtifactByParams(artifactName *string, parentResourceId *string, externalId *string) (*openapi.ModelArtifact, error) {
-	art, err := b.getArtifactByParams(artifactName, parentResourceId, externalId, "model")
+	art, err := b.getArtifactByParams(artifactName, parentResourceId, externalId, openapi.ARTIFACTTYPEQUERYPARAM_MODEL_ARTIFACT)
 	if err != nil {
 		return nil, err
 	}

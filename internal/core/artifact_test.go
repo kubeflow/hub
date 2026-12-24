@@ -1883,6 +1883,28 @@ func TestGetModelArtifactByParams(t *testing.T) {
 		assert.Contains(t, err.Error(), "is not a model artifact")
 	})
 
+	t.Run("same name as an artifact of another type", func(t *testing.T) {
+		createdModel, err := _service.UpsertRegisteredModel(&openapi.RegisteredModel{Name: "model-with-same-name-artifacts"})
+		require.NoError(t, err)
+
+		createdVersion, err := _service.UpsertModelVersion(&openapi.ModelVersion{Name: "v1", RegisteredModelId: *createdModel.Id}, createdModel.Id)
+		require.NoError(t, err)
+
+		created, err := _service.UpsertModelVersionArtifact(&openapi.Artifact{
+			ModelArtifact: &openapi.ModelArtifact{Name: new("resnet"), Uri: new("s3://bucket/resnet.onnx")},
+		}, *createdVersion.Id)
+		require.NoError(t, err)
+
+		_, err = _service.UpsertModelVersionArtifact(&openapi.Artifact{
+			DocArtifact: &openapi.DocArtifact{Name: new("resnet"), Uri: new("s3://bucket/resnet.md")},
+		}, *createdVersion.Id)
+		require.NoError(t, err)
+
+		result, err := _service.GetModelArtifactByParams(new("resnet"), createdVersion.Id, nil)
+		require.NoError(t, err)
+		assert.Equal(t, *created.ModelArtifact.Id, *result.Id)
+	})
+
 	t.Run("same model artifact name across different model versions", func(t *testing.T) {
 		// This test catches the bug where ParentResourceID was not being used to filter artifacts
 
@@ -2944,6 +2966,54 @@ func TestEmbedMDParameterDuplicateHandling(t *testing.T) {
 	retrievedParameter := artifacts.Items[0].Parameter
 	assert.Equal(t, "learning_rate", *retrievedParameter.Name)
 	assert.Equal(t, "0.001", *retrievedParameter.Value)
+}
+
+func TestMetricAndParameterWithSameName(t *testing.T) {
+	service, cleanup := SetupModelRegistryService(t)
+	defer cleanup()
+
+	savedExperiment, err := service.UpsertExperiment(&openapi.Experiment{Name: "test-experiment-same-name"})
+	require.NoError(t, err)
+
+	savedExperimentRun, err := service.UpsertExperimentRun(&openapi.ExperimentRun{Name: new("test-experiment-run-same-name")}, savedExperiment.Id)
+	require.NoError(t, err)
+
+	logParameter := func(value string) *openapi.Parameter {
+		result, err := service.UpsertExperimentRunArtifact(&openapi.Artifact{
+			Parameter: &openapi.Parameter{Name: new("learning_rate"), Value: new(value)},
+		}, *savedExperimentRun.Id)
+		require.NoError(t, err)
+		require.NotNil(t, result.Parameter)
+		return result.Parameter
+	}
+	logMetric := func(value float64, step int64) *openapi.Metric {
+		result, err := service.UpsertExperimentRunArtifact(&openapi.Artifact{
+			Metric: &openapi.Metric{Name: new("learning_rate"), Value: new(value), Step: new(step)},
+		}, *savedExperimentRun.Id)
+		require.NoError(t, err)
+		require.NotNil(t, result.Metric)
+		return result.Metric
+	}
+
+	// The initial learning rate is a parameter of the run, its value at each step is a metric.
+	firstParameter := logParameter("0.1")
+	firstMetric := logMetric(0.1, 1)
+
+	secondMetric := logMetric(0.05, 2)
+	assert.Equal(t, *firstMetric.Id, *secondMetric.Id, "should update the metric")
+	assert.Equal(t, 0.05, *secondMetric.Value)
+
+	secondParameter := logParameter("0.2")
+	assert.Equal(t, *firstParameter.Id, *secondParameter.Id, "should update the parameter")
+	assert.Equal(t, "0.2", *secondParameter.Value)
+
+	artifacts, err := service.GetExperimentRunArtifacts("", api.ListOptions{}, savedExperimentRun.Id)
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), artifacts.Size, "the run should hold one parameter and one metric")
+
+	history, err := service.GetExperimentRunMetricHistory(new("learning_rate"), nil, api.ListOptions{}, savedExperimentRun.Id)
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), history.Size, "both steps should be in the metric history")
 }
 
 func TestArtifactFilterQuery(t *testing.T) {
