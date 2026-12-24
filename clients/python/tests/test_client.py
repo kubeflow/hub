@@ -864,7 +864,7 @@ def test_custom_async_runner_with_ray(
     import asyncio
 
     ray = pytest.importorskip("ray")
-    import uvloop
+    uvloop = pytest.importorskip("uvloop")
 
     def run_test_with_uvloop():
         # Set up uvloop policy in this thread
