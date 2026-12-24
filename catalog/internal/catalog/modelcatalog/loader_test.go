@@ -1018,3 +1018,62 @@ func TestOrphanCleanupPreservesFailedModels(t *testing.T) {
 	deletedIDs := trackingRepo.DeletedIDs()
 	assert.NotContains(t, deletedIDs, failedID, "failed model should be preserved during partial sync, not deleted as orphan")
 }
+
+// TestSlowSourceDoesNotDelayOthers verifies that a provider that is slow to start, such as
+// the Hugging Face one, which downloads its models first, does not hold back the other sources.
+func TestSlowSourceDoesNotDelayOthers(t *testing.T) {
+	const slowSourceID, fastSourceID = "slow-source", "fast-source"
+
+	release := make(chan struct{})
+	provider := func(name string, wait <-chan struct{}) ModelProviderFunc {
+		return func(ctx context.Context, source *basecatalog.ModelSource, reldir string) (<-chan ModelProviderRecord, error) {
+			if wait != nil {
+				<-wait
+			}
+			ch := make(chan ModelProviderRecord, 2)
+			ch <- ModelProviderRecord{Model: &models.CatalogModelImpl{Attributes: &models.CatalogModelAttributes{Name: &name}}}
+			ch <- ModelProviderRecord{}
+			close(ch)
+			return ch, nil
+		}
+	}
+	require.NoError(t, RegisterModelProvider("slow-source-provider", provider("slow-model", release)))
+	require.NoError(t, RegisterModelProvider("fast-source-provider", provider("fast-model", nil)))
+
+	modelRepo := &MockCatalogModelRepository{}
+	services := Services{
+		CatalogModelRepository:           modelRepo,
+		CatalogArtifactRepository:        &MockCatalogArtifactRepository{},
+		CatalogModelArtifactRepository:   &MockCatalogModelArtifactRepository{},
+		CatalogMetricsArtifactRepository: &MockCatalogMetricsArtifactRepository{},
+		CatalogSourceRepository:          &MockCatalogSourceRepository{},
+		PropertyOptionsRepository:        &MockPropertyOptionsRepository{},
+	}
+
+	baseLoader := basecatalog.NewBaseLoader([]string{})
+	baseLoader.SetLeader(true)
+	loader := NewModelLoader(services, baseLoader)
+	require.NoError(t, loader.updateSources("test-path", &basecatalog.SourceConfig{
+		ModelCatalogs: []basecatalog.ModelSource{
+			{CatalogSource: apimodels.CatalogSource{Id: slowSourceID, Name: "Slow"}, Type: "slow-source-provider"},
+			{CatalogSource: apimodels.CatalogSource{Id: fastSourceID, Name: "Fast"}, Type: "fast-source-provider"},
+		},
+	}))
+	loaded := func(name string) func() bool {
+		return func() bool {
+			model, err := modelRepo.GetByName(name)
+			return err == nil && model != nil
+		}
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- loader.PerformLeaderOperations(context.Background(), mapset.NewSet(slowSourceID, fastSourceID))
+	}()
+
+	assert.Eventually(t, loaded(fastSourceID+":fast-model"), 5*time.Second, 10*time.Millisecond, "the fast source should be loaded while the slow one starts")
+
+	close(release)
+	require.NoError(t, <-done)
+	assert.Eventually(t, loaded(slowSourceID+":slow-model"), 5*time.Second, 10*time.Millisecond, "the slow source should be loaded too")
+}
