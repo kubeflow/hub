@@ -1,9 +1,11 @@
 package core_test
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/kubeflow/hub/pkg/api"
@@ -3616,5 +3618,55 @@ func TestGetModelArtifactsWithFilterQuery(t *testing.T) {
 		assert.Equal(t, 1, len(secondPage.Items))
 		assert.NotEqual(t, firstPage.Items[0].Id, secondPage.Items[0].Id,
 			"each page should return a different item")
+	})
+}
+
+func TestConcurrentFirstUpsertOfMetricAndParameter(t *testing.T) {
+	service, cleanup := SetupModelRegistryService(t)
+	defer cleanup()
+
+	savedModel, err := service.UpsertRegisteredModel(&openapi.RegisteredModel{Name: "test-model-concurrent-upsert"})
+	require.NoError(t, err)
+	savedVersion, err := service.UpsertModelVersion(&openapi.ModelVersion{Name: "v1"}, savedModel.Id)
+	require.NoError(t, err)
+
+	// All the workers find no artifact with the new name, then try to create it.
+	const workers, names = 8, 5
+	upsertFromAllWorkers := func(newArtifact func(worker int) *openapi.Artifact) {
+		errs := make([]error, workers)
+		var wg sync.WaitGroup
+		for worker := range workers {
+			wg.Go(func() {
+				_, errs[worker] = service.UpsertModelVersionArtifact(newArtifact(worker), *savedVersion.Id)
+			})
+		}
+		wg.Wait()
+		assert.NoError(t, errors.Join(errs...))
+	}
+
+	for i := range names {
+		upsertFromAllWorkers(func(worker int) *openapi.Artifact {
+			return &openapi.Artifact{Metric: &openapi.Metric{Name: new(fmt.Sprintf("metric-%d", i)), Value: new(float64(worker))}}
+		})
+		upsertFromAllWorkers(func(worker int) *openapi.Artifact {
+			return &openapi.Artifact{Parameter: &openapi.Parameter{Name: new(fmt.Sprintf("parameter-%d", i)), Value: new(fmt.Sprint(worker))}}
+		})
+	}
+
+	artifacts, err := service.GetArtifacts("", api.ListOptions{}, savedVersion.Id)
+	require.NoError(t, err)
+	assert.Equal(t, int32(2*names), artifacts.Size, "each name should be stored once")
+
+	t.Run("a conflict on the external id is still reported", func(t *testing.T) {
+		for i, name := range []string{"first", "second"} {
+			_, err := service.UpsertModelVersionArtifact(&openapi.Artifact{
+				Metric: &openapi.Metric{Name: &name, Value: new(1.0), ExternalId: new("same-external-id")},
+			}, *savedVersion.Id)
+			if i == 0 {
+				require.NoError(t, err)
+			} else {
+				assert.ErrorIs(t, err, api.ErrConflict)
+			}
+		}
 	})
 }
