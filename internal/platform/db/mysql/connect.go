@@ -97,6 +97,13 @@ func (c *MySQLDBConnector) Connect() (*gorm.DB, error) {
 		return nil, fmt.Errorf("failed to connect to MySQL: %w", err)
 	}
 
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get the MySQL connection pool: %w", err)
+	}
+
+	platformdb.ConfigurePool(sqlDB)
+
 	glog.Info("Successfully connected to MySQL database")
 
 	c.db = db
