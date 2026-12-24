@@ -10,6 +10,7 @@ import (
 	"github.com/kubeflow/hub/internal/defaults"
 	"github.com/kubeflow/hub/internal/platform/apiutils"
 	"github.com/kubeflow/hub/internal/testutils"
+	"github.com/kubeflow/hub/pkg/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -504,4 +505,33 @@ func TestArtifactRepository(t *testing.T) {
 		assert.False(t, foundStandaloneModel, "Should NOT find standalone model artifact when filtering by model version")
 		assert.False(t, foundStandaloneDoc, "Should NOT find standalone doc artifact when filtering by model version")
 	})
+}
+
+// MySQL compares mismatched types without an error, so only PostgreSQL shows the difference.
+func TestArtifactListFilterQueryTypeMismatchPostgres(t *testing.T) {
+	require.NoError(t, testutils.SetupSharedPostgres())
+	t.Cleanup(testutils.CleanupSharedPostgres)
+
+	db, cleanup := testutils.SetupPostgresWithMigrations(t, service.DatastoreSpec())
+	defer cleanup()
+
+	repo := service.NewArtifactRepository(db, map[string]int32{
+		defaults.ModelArtifactTypeName: getModelArtifactTypeID(t, db),
+	})
+
+	for _, filterQuery := range []string{
+		"id = 'abc'",
+		"name = 5",
+		"id LIKE '1%'",
+		"customProperties.accuracy.double_value = 'high'",
+	} {
+		t.Run(filterQuery, func(t *testing.T) {
+			_, err := repo.List(models.ArtifactListOptions{
+				Pagination: models.Pagination{FilterQuery: &filterQuery},
+			})
+			require.ErrorIs(t, err, api.ErrBadRequest)
+			assert.ErrorContains(t, err, "invalid filter query, type mismatch or invalid value in comparison")
+			assert.NotContains(t, err.Error(), "SQLSTATE", "should not expose the database error")
+		})
+	}
 }

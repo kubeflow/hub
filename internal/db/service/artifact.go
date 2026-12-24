@@ -7,6 +7,7 @@ import (
 	"github.com/kubeflow/hub/internal/db/filter"
 	"github.com/kubeflow/hub/internal/db/models"
 	"github.com/kubeflow/hub/internal/platform/datastore"
+	"github.com/kubeflow/hub/internal/platform/db/dbutil"
 	"github.com/kubeflow/hub/internal/platform/db/schema"
 	"github.com/kubeflow/hub/internal/platform/db/scopes"
 	"github.com/kubeflow/hub/internal/platform/db/utils"
@@ -115,6 +116,7 @@ func (r *ArtifactRepositoryImpl) List(listOptions models.ArtifactListOptions) (*
 	}
 
 	if err := query.Find(&artifactsArt).Error; err != nil {
+		err = dbutil.SanitizeDatabaseError(err)
 		return nil, fmt.Errorf("error listing artifacts: %w", err)
 	}
 
