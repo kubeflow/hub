@@ -15,7 +15,9 @@ import (
 	sharedmodels "github.com/kubeflow/hub/catalog/internal/db/models"
 	apimodels "github.com/kubeflow/hub/catalog/pkg/openapi"
 	"github.com/kubeflow/hub/internal/converter"
+	"github.com/kubeflow/hub/internal/platform/apiutils"
 	mrmodels "github.com/kubeflow/hub/internal/platform/db/entity"
+	"github.com/kubeflow/hub/internal/platform/db/filter"
 	"github.com/kubeflow/hub/pkg/api"
 	"github.com/kubeflow/hub/pkg/openapi"
 )
@@ -625,6 +627,14 @@ func (d *dbCatalogImpl) FindModelsWithRecommendedLatency(
 		return nil, fmt.Errorf("failed to fetch models: %w", err)
 	}
 
+	// Transform filter query from models format to performance artifacts format
+	// Models API: provider='IBM' AND artifacts.use_case.string_value='chatbot'
+	// Performance API: use_case.string_value='chatbot'
+	filterQuery, err := filter.RelatedEntityQuery(apiutils.ZeroIfNil(pagination.FilterQuery), "artifacts.")
+	if err != nil {
+		return nil, fmt.Errorf("invalid filterQuery: %w: %w", err, api.ErrBadRequest)
+	}
+
 	type modelWithLatency struct {
 		Model   apimodels.CatalogModel
 		Latency *float64
@@ -644,16 +654,6 @@ func (d *dbCatalogImpl) FindModelsWithRecommendedLatency(
 		sourceID := ""
 		if apiModel.SourceId != nil {
 			sourceID = *apiModel.SourceId
-		}
-
-		// Transform filter query from models format to performance artifacts format
-		// Models API: artifacts.use_case.string_value='chatbot'
-		// Performance API: use_case.string_value='chatbot'
-		filterQuery := ""
-		if pagination.FilterQuery != nil {
-			filterQuery = *pagination.FilterQuery
-			// Extract only artifact-related filters and remove "artifacts." prefix
-			filterQuery = strings.ReplaceAll(filterQuery, "artifacts.", "")
 		}
 
 		// Use stored (namespaced) name for lookup: sourceId:modelName

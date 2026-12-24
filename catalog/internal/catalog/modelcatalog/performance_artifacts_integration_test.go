@@ -435,6 +435,77 @@ func TestIntegration_ServiceLayerBehavior(t *testing.T) {
 	})
 }
 
+// TestIntegration_RecommendedOrderWithModelFilter verifies that the models are still ordered by
+// latency when the filter also has conditions on the models themselves.
+func TestIntegration_RecommendedOrderWithModelFilter(t *testing.T) {
+	sharedDB, cleanup := testutils.SetupPostgresWithMigrations(t, testhelpers.MustDatastoreSpec(t))
+	defer cleanup()
+
+	metricsArtifactTypeID := testhelpers.GetCatalogMetricsArtifactTypeIDForDBTest(t, sharedDB)
+	modelRepo := modelservice.NewCatalogModelRepository(sharedDB, testhelpers.GetCatalogModelTypeIDForDBTest(t, sharedDB))
+	metricsArtifactRepo := modelservice.NewCatalogMetricsArtifactRepository(sharedDB, metricsArtifactTypeID)
+	provider := NewDBCatalog(Services{
+		CatalogModelRepository: modelRepo,
+		CatalogArtifactRepository: service.NewCatalogArtifactRepository(sharedDB, map[string]int32{
+			service.CatalogMetricsArtifactTypeName: metricsArtifactTypeID,
+		}),
+		CatalogMetricsArtifactRepository: metricsArtifactRepo,
+	}, nil)
+
+	for _, m := range []struct {
+		name, provider string
+		latency        map[string]float64 // by use case
+	}{
+		{name: "slow", provider: "IBM", latency: map[string]float64{"chatbot": 300}},
+		{name: "medium", provider: "IBM", latency: map[string]float64{"chatbot": 200, "code": 10}},
+		{name: "fast", provider: "IBM", latency: map[string]float64{"chatbot": 100}},
+		{name: "other", provider: "Other", latency: map[string]float64{"chatbot": 50}},
+	} {
+		model, err := modelRepo.Save(&models.CatalogModelImpl{
+			Attributes: &models.CatalogModelAttributes{Name: new("source:" + m.name)},
+			Properties: &[]dbmodels.Properties{
+				dbmodels.NewStringProperty("source_id", "source", false),
+				dbmodels.NewStringProperty("provider", m.provider, false),
+			},
+		})
+		require.NoError(t, err)
+		for useCase, latency := range m.latency {
+			_, err = metricsArtifactRepo.Save(&models.CatalogMetricsArtifactImpl{
+				Attributes: &models.CatalogMetricsArtifactAttributes{
+					Name:        new(m.name + "-" + useCase),
+					MetricsType: models.MetricsTypePerformance,
+				},
+				CustomProperties: &[]dbmodels.Properties{
+					dbmodels.NewStringProperty("use_case", useCase, true),
+					dbmodels.NewDoubleProperty("ttft_p90", latency, true),
+					dbmodels.NewDoubleProperty("requests_per_second", 10, true),
+					dbmodels.NewIntProperty("hardware_count", 1, true),
+					dbmodels.NewStringProperty("hardware_type", "H100", true),
+				},
+			}, model.GetID())
+			require.NoError(t, err)
+		}
+	}
+
+	for _, filterQuery := range []string{
+		"artifacts.use_case.string_value = 'chatbot' AND provider = 'IBM'",
+		"provider IN ('IBM') AND (artifacts.use_case.string_value = 'chatbot')",
+	} {
+		list, err := provider.FindModelsWithRecommendedLatency(
+			context.Background(),
+			dbmodels.Pagination{FilterQuery: &filterQuery},
+			ParetoFilteringParams{},
+			nil, "", "",
+		)
+		require.NoError(t, err)
+		names := []string{}
+		for _, model := range list.Items {
+			names = append(names, model.Name)
+		}
+		assert.Equal(t, []string{"fast", "medium", "slow"}, names, filterQuery)
+	}
+}
+
 // TestIntegration_ConfigurableProperties tests the configurable property parameters
 func TestIntegration_ConfigurableProperties(t *testing.T) {
 	sharedDB, cleanup := testutils.SetupPostgresWithMigrations(t, testhelpers.MustDatastoreSpec(t))
