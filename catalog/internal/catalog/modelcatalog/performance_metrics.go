@@ -904,8 +904,9 @@ func createPerformanceArtifact(perfRecord performanceRecord, modelID int32, type
 				continue
 			}
 		case int:
-			intVal := int32(v)
-			prop.IntValue = &intVal
+			if !setInt64Property(&prop, artifactName, int64(v)) {
+				continue
+			}
 		case bool:
 			prop.BoolValue = &v
 		case json.Number:
@@ -1031,8 +1032,9 @@ func createSecurityArtifact(secRecord securityEvaluationRecord, modelID int32, t
 				continue
 			}
 		case int:
-			intVal := int32(v)
-			prop.IntValue = &intVal
+			if !setInt64Property(&prop, artifactName, int64(v)) {
+				continue
+			}
 		case bool:
 			prop.BoolValue = &v
 		case json.Number:

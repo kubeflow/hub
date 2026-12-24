@@ -2321,4 +2321,21 @@ func TestMetricsArtifacts_SkipIntegersOutsideInt32Range(t *testing.T) {
 			assert.Equal(t, int32(7), *props["requests"].IntValue)
 		})
 	}
+
+	// A record built in Go rather than decoded from JSON can carry a plain int.
+	ints := map[string]any{"total_tokens": 5000000000, "requests": 7}
+	for name, artifact := range map[string]*models.CatalogMetricsArtifactImpl{
+		"performance int": createPerformanceArtifact(performanceRecord{ID: "rec-2", ModelID: "m", CustomProperties: ints}, 1, 100, nil, nil),
+		"security int":    createSecurityArtifact(securityEvaluationRecord{ID: "rec-2", ModelID: "m", CustomProperties: ints}, 1, 100, nil, nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			props := customProps(*artifact.CustomProperties)
+
+			assert.NotContains(t, props, "total_tokens", "total_tokens was stored truncated")
+
+			require.Contains(t, props, "requests")
+			require.NotNil(t, props["requests"].IntValue)
+			assert.Equal(t, int32(7), *props["requests"].IntValue)
+		})
+	}
 }
