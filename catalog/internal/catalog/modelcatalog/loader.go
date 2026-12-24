@@ -430,19 +430,21 @@ func (l *ModelLoader) readProviderRecords(ctx context.Context) <-chan ModelProvi
 		// different configmaps) to use relative paths correctly.
 		sourceDir := filepath.Dir(source.Origin)
 
-		records, err := registerFunc(ctx, &source, sourceDir)
-		if err != nil {
-			glog.Errorf("error reading catalog type %s with id %s: %v", source.Type, source.Id, err)
-			basecatalog.SaveSourceStatus(l.services.CatalogSourceRepository, source.Id, basecatalog.SourceStatusError, err.Error(), credentialOpts(source)...)
-			continue
-		}
-
-		// Capture credential status set by the provider (e.g. HF sets hasApiKey/authenticated).
-		credOpts := credentialOpts(source)
-
 		wg.Add(1)
-		go func(ctx context.Context, sourceID string, credOpts []basecatalog.SourceStatusOption) {
+		go func(ctx context.Context, sourceID string) {
 			defer wg.Done()
+
+			// Start the provider here, because it may take minutes: the Hugging Face provider
+			// downloads all its models first. The other sources must not wait for it.
+			records, err := registerFunc(ctx, &source, sourceDir)
+			if err != nil {
+				glog.Errorf("error reading catalog type %s with id %s: %v", source.Type, sourceID, err)
+				basecatalog.SaveSourceStatus(l.services.CatalogSourceRepository, sourceID, basecatalog.SourceStatusError, err.Error(), credentialOpts(source)...)
+				return
+			}
+
+			// Capture credential status set by the provider (e.g. HF sets hasApiKey/authenticated).
+			credOpts := credentialOpts(source)
 
 			modelNames := []string{}
 			failedModels := []string{}
@@ -561,7 +563,7 @@ func (l *ModelLoader) readProviderRecords(ctx context.Context) <-chan ModelProvi
 			if ctx.Err() == nil && len(modelNames) > 0 {
 				basecatalog.SaveSourceStatus(l.services.CatalogSourceRepository, sourceID, basecatalog.SourceStatusAvailable, "", credOpts...)
 			}
-		}(ctx, source.Id, credOpts)
+		}(ctx, source.Id)
 	}
 
 	go func() {
