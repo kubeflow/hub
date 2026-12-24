@@ -74,4 +74,43 @@ func TestAgentRepository(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 0, len(noMatchResult.Items), "Expected 0 agents for nonexistent name")
 	})
+
+	t.Run("TestList_OrderByName", func(t *testing.T) {
+		sourceIDs := []string{"a-source", "b-source"}
+		for _, agent := range []struct{ source, name string }{
+			{"a-source", "writer"}, {"a-source", "coder"}, {"b-source", "tester"}, {"b-source", "analyst"},
+		} {
+			_, err := repo.Save(&models.AgentImpl{
+				Attributes: &models.AgentAttributes{Name: new(agent.source + ":" + agent.name)},
+				Properties: &[]dbmodels.Properties{{Name: "source_id", StringValue: &agent.source}},
+			})
+			require.NoError(t, err)
+		}
+
+		for sortOrder, want := range map[string][]string{
+			"ASC":  {"b-source:analyst", "a-source:coder", "b-source:tester", "a-source:writer"},
+			"DESC": {"a-source:writer", "b-source:tester", "a-source:coder", "b-source:analyst"},
+		} {
+			// One agent per page, so that the page tokens are used too.
+			var got []string
+			nextPageToken := ""
+			for {
+				page, err := repo.List(&models.AgentListOptions{
+					SourceIDs: &sourceIDs,
+					Pagination: dbmodels.Pagination{
+						PageSize: new(int32(1)), OrderBy: new("NAME"), SortOrder: &sortOrder, NextPageToken: &nextPageToken,
+					},
+				})
+				require.NoError(t, err)
+				for _, agent := range page.Items {
+					got = append(got, *agent.GetAttributes().Name)
+				}
+				if page.NextPageToken == "" || len(got) > len(want) {
+					break
+				}
+				nextPageToken = page.NextPageToken
+			}
+			assert.Equal(t, want, got, sortOrder)
+		}
+	})
 }
