@@ -25,8 +25,9 @@ func (m *agentEntityMappings) GetPropertyDefinitionForRestEntity(_ filter.RestEn
 	}
 }
 
+// IsChildEntity returns true because agent names are stored as "sourceId:name".
 func (m *agentEntityMappings) IsChildEntity(_ filter.RestEntityType) bool {
-	return false
+	return true
 }
 
 var agentProperties = map[string]filter.PropertyDefinition{

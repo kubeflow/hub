@@ -17,6 +17,35 @@ func TestAgentRepository(t *testing.T) {
 	typeID := getAgentTypeID(t, sharedDB)
 	repo := NewAgentRepository(sharedDB, typeID)
 
+	t.Run("TestList_FilterQueryByName", func(t *testing.T) {
+		for _, name := range []string{"query-source:research-agent", "query-source:research_agent", "query-source:deep-research-agent"} {
+			_, err := repo.Save(&models.AgentImpl{
+				Attributes: &models.AgentAttributes{Name: &name},
+				Properties: &[]dbmodels.Properties{dbmodels.NewStringProperty("source_id", "query-source", false)},
+			})
+			require.NoError(t, err)
+		}
+
+		for filterQuery, expected := range map[string][]string{
+			`name = "research-agent"`:                {"query-source:research-agent"},
+			`name = "research_agent"`:                {"query-source:research_agent"},
+			`name = "query-source"`:                  {},
+			`name LIKE "research%"`:                  {"query-source:research-agent", "query-source:research_agent"},
+			`name LIKE "%research-agent"`:            {"query-source:research-agent", "query-source:deep-research-agent"},
+			`name = "deep-research-agent" OR id = 0`: {"query-source:deep-research-agent"},
+		} {
+			t.Run(filterQuery, func(t *testing.T) {
+				result, err := repo.List(&models.AgentListOptions{FilterQuery: &filterQuery})
+				require.NoError(t, err)
+				names := []string{}
+				for _, item := range result.Items {
+					names = append(names, *item.GetAttributes().Name)
+				}
+				assert.ElementsMatch(t, expected, names)
+			})
+		}
+	})
+
 	t.Run("TestList_FilterByName", func(t *testing.T) {
 		// Create agents with source-prefixed names (as the loader does: sourceID:agentName)
 		agents := []struct {
