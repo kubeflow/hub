@@ -7,7 +7,6 @@ import (
 	"math"
 	"slices"
 
-	"github.com/kubeflow/hub/catalog/internal/catalog/modelcatalog/models"
 	sharedmodels "github.com/kubeflow/hub/catalog/internal/db/models"
 	dbmodels "github.com/kubeflow/hub/internal/platform/db/entity"
 	"github.com/kubeflow/hub/internal/platform/db/scopes"
@@ -38,13 +37,11 @@ type ParetoFilteringParams struct {
 
 type PerformanceArtifactService struct {
 	artifactRepo sharedmodels.CatalogArtifactRepository
-	modelRepo    models.CatalogModelRepository
 }
 
-func NewPerformanceArtifactService(artifactRepo sharedmodels.CatalogArtifactRepository, modelRepo models.CatalogModelRepository) *PerformanceArtifactService {
+func NewPerformanceArtifactService(artifactRepo sharedmodels.CatalogArtifactRepository) *PerformanceArtifactService {
 	return &PerformanceArtifactService{
 		artifactRepo: artifactRepo,
-		modelRepo:    modelRepo,
 	}
 }
 
@@ -433,8 +430,7 @@ func (s *PerformanceArtifactService) paginate(list *dbmodels.ListWrapper[sharedm
 // Returns nil if model has no performance artifacts or none pass filtering
 func (s *PerformanceArtifactService) GetMinimumRecommendedLatency(
 	ctx context.Context,
-	modelName string,
-	sourceID string,
+	modelID int32,
 	params ParetoFilteringParams,
 	filterQuery string,
 ) (*float64, error) {
@@ -458,15 +454,9 @@ func (s *PerformanceArtifactService) GetMinimumRecommendedLatency(
 		targetRPS = *params.TargetRPS
 	}
 
-	// Resolve model name to ID
-	model, err := s.modelRepo.GetByName(modelName)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find model %s: %w", modelName, err)
-	}
-
 	// Create params for existing GetArtifacts method
 	artifactParams := PerformanceArtifactParams{
-		ModelID:               *model.GetID(),
+		ModelID:               modelID,
 		TargetRPS:             targetRPS,
 		Recommendations:       true,                   // Enable Pareto filtering
 		FilterQuery:           filterQuery,            // Apply same filter as performance artifacts API

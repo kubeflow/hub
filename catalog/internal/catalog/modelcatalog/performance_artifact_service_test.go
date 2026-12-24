@@ -81,7 +81,7 @@ func (m *mockPerfArtifactRepo) CountByParentIDs(parentIDs []int32) (map[int32]ma
 func TestPerformanceArtifactService_GetArtifacts(t *testing.T) {
 	// Mock repository for testing
 	mockArtifactRepo := &mockPerfArtifactRepo{}
-	service := NewPerformanceArtifactService(mockArtifactRepo, nil)
+	service := NewPerformanceArtifactService(mockArtifactRepo)
 
 	// Setup mock to return test artifacts with performance metrics
 	id := int32(1)
@@ -127,7 +127,7 @@ func TestPerformanceArtifactService_GetArtifacts(t *testing.T) {
 
 func TestPerformanceArtifactService_ProcessWithTargetRPSAndRecommendataion(t *testing.T) {
 	mockArtifactRepo := &mockPerfArtifactRepo{}
-	service := NewPerformanceArtifactService(mockArtifactRepo, nil)
+	service := NewPerformanceArtifactService(mockArtifactRepo)
 
 	// Mock repository to return test artifacts with performance data
 	id := int32(1)
@@ -211,7 +211,7 @@ func TestPerformanceArtifactParamsStructure(t *testing.T) {
 }
 
 func TestPerformanceArtifactService_Recommendataions(t *testing.T) {
-	service := NewPerformanceArtifactService(nil, nil) // No repo needed for this test
+	service := NewPerformanceArtifactService(nil) // No repo needed for this test
 
 	id1 := int32(1)
 	id2 := int32(2)
@@ -252,7 +252,7 @@ func TestPerformanceArtifactService_Recommendataions(t *testing.T) {
 
 // TestPropertyValidation tests the validateCustomProperties method
 func TestPropertyValidation(t *testing.T) {
-	service := NewPerformanceArtifactService(nil, nil)
+	service := NewPerformanceArtifactService(nil)
 
 	// Test case: empty artifacts should pass validation (not an error condition)
 	err := service.validateCustomProperties([]sharedmodels.CatalogMetricsArtifact{}, "rps", "latency", "hw_count", "hw_type")
@@ -310,7 +310,7 @@ func TestPropertyValidation(t *testing.T) {
 // TestGetArtifactsWithValidation tests that GetArtifacts validates custom properties
 func TestGetArtifactsWithValidation(t *testing.T) {
 	mockArtifactRepo := &mockPerfArtifactRepo{}
-	service := NewPerformanceArtifactService(mockArtifactRepo, nil)
+	service := NewPerformanceArtifactService(mockArtifactRepo)
 
 	id1 := int32(1)
 	testArtifacts := []sharedmodels.CatalogArtifact{
@@ -357,7 +357,7 @@ func TestGetArtifactsWithValidation(t *testing.T) {
 
 // TestConfigurablePropertyUsage tests that custom property names are used in calculations
 func TestConfigurablePropertyUsage(t *testing.T) {
-	service := NewPerformanceArtifactService(nil, nil) // No repo needed for this test
+	service := NewPerformanceArtifactService(nil) // No repo needed for this test
 
 	// Create test artifact with custom property names
 	id := int32(1)
@@ -399,7 +399,7 @@ func TestConfigurablePropertyUsage(t *testing.T) {
 
 // TestConfigurableRecommendataion tests deduplication with configurable property names
 func TestConfigurableRecommendataion(t *testing.T) {
-	service := NewPerformanceArtifactService(nil, nil)
+	service := NewPerformanceArtifactService(nil)
 
 	id1 := int32(1)
 	id2 := int32(2)
@@ -509,7 +509,7 @@ func TestPerformanceArtifactService_RecommendationData(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			service := NewPerformanceArtifactService(nil, nil)
+			service := NewPerformanceArtifactService(nil)
 
 			// Convert test rows to full artifacts
 			artifacts := createArtifactsFromRows(tt.inputRows, tt.targetRPS)
@@ -582,17 +582,9 @@ func verifyExpectedArtifacts(t *testing.T, originalArtifacts []sharedmodels.Cata
 }
 
 func TestGetMinimumRecommendedLatency(t *testing.T) {
-	// Mock repositories for testing
 	mockArtifactRepo := &mockPerfArtifactRepo{}
-	mockModelRepo := &mockPerfModelRepo{}
 
-	// Setup mock model repository to return a model with ID
-	testModelID := int32(42)
-	mockModelRepo.On("GetByName", "test-model").Return(&dbmodels.BaseEntity[models.CatalogModelAttributes]{
-		ID: new(testModelID),
-	}, nil)
-
-	service := NewPerformanceArtifactService(mockArtifactRepo, mockModelRepo)
+	service := NewPerformanceArtifactService(mockArtifactRepo)
 
 	// Setup mock to return test artifacts with performance data
 	id := int32(1)
@@ -624,8 +616,7 @@ func TestGetMinimumRecommendedLatency(t *testing.T) {
 	// Test with valid performance data
 	minLatency, err := service.GetMinimumRecommendedLatency(
 		context.Background(),
-		"test-model",
-		"test-source",
+		42,
 		ParetoFilteringParams{
 			LatencyProperty:       "ttft_p90",
 			RpsProperty:           "requests_per_second",
@@ -642,7 +633,7 @@ func TestGetMinimumRecommendedLatency(t *testing.T) {
 
 func TestGetArtifacts_WithColdStartAndRuntimeCommand(t *testing.T) {
 	mockArtifactRepo := &mockPerfArtifactRepo{}
-	service := NewPerformanceArtifactService(mockArtifactRepo, nil)
+	service := NewPerformanceArtifactService(mockArtifactRepo)
 
 	id1 := int32(1)
 	id2 := int32(2)
@@ -727,7 +718,7 @@ func TestGetArtifacts_WithColdStartAndRuntimeCommand(t *testing.T) {
 }
 
 func TestProcessArtifacts_ColdStartPreservedWithRecommendations(t *testing.T) {
-	service := NewPerformanceArtifactService(nil, nil)
+	service := NewPerformanceArtifactService(nil)
 
 	id1 := int32(1)
 	id2 := int32(2)
@@ -803,17 +794,9 @@ func TestProcessArtifacts_ColdStartPreservedWithRecommendations(t *testing.T) {
 }
 
 func TestGetMinimumRecommendedLatency_NoArtifacts(t *testing.T) {
-	// Mock repositories for testing
 	mockArtifactRepo := &mockPerfArtifactRepo{}
-	mockModelRepo := &mockPerfModelRepo{}
 
-	// Setup mock model repository to return a model with ID
-	testModelID := int32(42)
-	mockModelRepo.On("GetByName", "nonexistent-model").Return(&dbmodels.BaseEntity[models.CatalogModelAttributes]{
-		ID: new(testModelID),
-	}, nil)
-
-	service := NewPerformanceArtifactService(mockArtifactRepo, mockModelRepo)
+	service := NewPerformanceArtifactService(mockArtifactRepo)
 
 	// Setup mock to return empty result
 	mockArtifactRepo.On("List", mock.AnythingOfType("models.CatalogArtifactListOptions")).
@@ -824,8 +807,7 @@ func TestGetMinimumRecommendedLatency_NoArtifacts(t *testing.T) {
 	// Test with model that has no performance artifacts
 	minLatency, err := service.GetMinimumRecommendedLatency(
 		context.Background(),
-		"nonexistent-model",
-		"test-source",
+		42,
 		ParetoFilteringParams{},
 		"",
 	)
@@ -835,7 +817,7 @@ func TestGetMinimumRecommendedLatency_NoArtifacts(t *testing.T) {
 }
 
 func TestPerformanceArtifactService_PaginateCursor(t *testing.T) {
-	service := NewPerformanceArtifactService(nil, nil)
+	service := NewPerformanceArtifactService(nil)
 
 	newArtifact := func(id int32) sharedmodels.CatalogMetricsArtifact {
 		return &dbmodels.BaseEntity[models.CatalogMetricsArtifactAttributes]{
