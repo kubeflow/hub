@@ -60,7 +60,7 @@ func (b *ModelRegistryService) GetServingEnvironmentById(id string) (*openapi.Se
 
 	model, err := b.servingEnvironmentRepository.GetByID(convertedId)
 	if err != nil {
-		return nil, fmt.Errorf("no serving environment found for id %s: %w", id, api.ErrNotFound)
+		return nil, getByIDError("serving environment", id, err)
 	}
 
 	toReturn, err := b.mapper.MapToServingEnvironment(model)

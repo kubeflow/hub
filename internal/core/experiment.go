@@ -68,7 +68,7 @@ func (b *ModelRegistryService) GetExperimentById(id string) (*openapi.Experiment
 
 	experiment, err := b.experimentRepository.GetByID(convertedId)
 	if err != nil {
-		return nil, fmt.Errorf("no experiment found for id %s: %w", id, api.ErrNotFound)
+		return nil, getByIDError("experiment", id, err)
 	}
 
 	toReturn, err := b.mapper.MapToExperiment(experiment)

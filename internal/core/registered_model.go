@@ -62,7 +62,7 @@ func (b *ModelRegistryService) GetRegisteredModelById(id string) (*openapi.Regis
 
 	model, err := b.registeredModelRepository.GetByID(convertedId)
 	if err != nil {
-		return nil, fmt.Errorf("no registered model found for id %s: %w", id, api.ErrNotFound)
+		return nil, getByIDError("registered model", id, err)
 	}
 
 	return b.mapper.MapToRegisteredModel(model)
@@ -76,7 +76,7 @@ func (b *ModelRegistryService) GetRegisteredModelByInferenceService(inferenceSer
 
 	infSvc, err := b.inferenceServiceRepository.GetByID(convertedId)
 	if err != nil {
-		return nil, fmt.Errorf("no inference service found for id %s: %w", inferenceServiceId, api.ErrNotFound)
+		return nil, getByIDError("inference service", inferenceServiceId, err)
 	}
 
 	infSvcProps := infSvc.GetProperties()

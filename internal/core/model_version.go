@@ -75,7 +75,7 @@ func (b *ModelRegistryService) GetModelVersionById(id string) (*openapi.ModelVer
 
 	model, err := b.modelVersionRepository.GetByID(convertedId)
 	if err != nil {
-		return nil, fmt.Errorf("no model version found for id %s: %w", id, api.ErrNotFound)
+		return nil, getByIDError("model version", id, err)
 	}
 
 	toReturn, err := b.mapper.MapToModelVersion(model)
@@ -94,7 +94,7 @@ func (b *ModelRegistryService) GetModelVersionByInferenceService(inferenceServic
 
 	infSvc, err := b.inferenceServiceRepository.GetByID(convertedId)
 	if err != nil {
-		return nil, fmt.Errorf("no inference service found for id %s: %w", inferenceServiceId, api.ErrNotFound)
+		return nil, getByIDError("inference service", inferenceServiceId, err)
 	}
 
 	infSvcProps := infSvc.GetProperties()
