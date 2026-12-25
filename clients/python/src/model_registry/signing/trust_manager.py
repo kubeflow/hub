@@ -227,18 +227,24 @@ class TrustManager:
             root_data = self._load_cached_root(root_cache_path, root_checksum)
 
             # Download if not cached
+            downloaded = not root_data
             if not root_data:
                 root_data = self._download_root_json(root_urls)
                 self._validate_checksum(root_data, root_checksum)
                 self._logger.debug(f"Downloaded root.json ({len(root_data)} bytes)")
 
-                # Cache for future use
+            # Bootstrap TrustUpdater with root.json
+            trusted_root = self._bootstrap_trust_updater(tuf_url, root_data)
+
+            # Cache for future use only once TUF has accepted it: a cached root.json is
+            # reused for this TUF URL whatever root_url is passed later, so a rejected
+            # one would make every later initialize fail the same way.
+            if downloaded:
                 root_cache_path.parent.mkdir(parents=True, exist_ok=True)
                 root_cache_path.write_bytes(root_data)
                 self._logger.debug(f"Cached to: {root_cache_path}")
 
-            # Bootstrap TrustUpdater with root.json
-            return self._bootstrap_trust_updater(tuf_url, root_data)
+            return trusted_root
 
         except InitializationError:
             raise

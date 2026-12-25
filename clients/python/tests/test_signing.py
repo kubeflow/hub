@@ -14,6 +14,7 @@ from model_registry.signing import (
     Signer,
     SigningConfig,
     SigningError,
+    TrustManager,
     VerificationError,
 )
 from model_registry.signing._logging import InstanceLevelAdapter, LogConfig
@@ -1038,3 +1039,47 @@ class TestLogging:
         """Signer constructor accepts log_level parameter."""
         signer = Signer(log_level=logging.DEBUG)
         assert signer.logger.log_config.level == logging.DEBUG
+
+
+class TestTrustManager:
+    """Test TrustManager root.json bootstrap and caching."""
+
+    def test_initialize_does_not_reuse_root_that_failed_bootstrap(self, tmp_path, mocker):
+        """A root.json that TUF rejects is not cached, so a corrected root_url takes effect."""
+        wrong_root_url = f"{TUF_URL}/other/root.json"
+        good_root = b'{"signed": {"_type": "root"}, "signatures": ["good"]}'
+        served = {wrong_root_url: b'{"signed": {"_type": "root"}, "signatures": ["other"]}', ROOT_URL: good_root}
+
+        def urlopen(url):
+            response = MagicMock()
+            response.__enter__.return_value.read.return_value = served[url]
+            return response
+
+        trusted_root = tmp_path / "trusted_root.json"
+        trusted_root.write_text('{"mediaType": "application/vnd.dev.sigstore.trustedroot+json;version=0.1"}')
+
+        def trust_updater(url, offline, bootstrap_root):
+            if Path(bootstrap_root).read_bytes() != good_root:
+                msg = "root.json is not signed by this repository"
+                raise ValueError(msg)
+            return MagicMock(get_trusted_root_path=MagicMock(return_value=str(trusted_root)))
+
+        trust_manager_urlopen = mocker.patch(
+            "model_registry.signing.trust_manager.urllib.request.urlopen", side_effect=urlopen
+        )
+        mocker.patch("model_registry.signing.trust_manager.TrustUpdater", side_effect=trust_updater)
+        logger = InstanceLevelAdapter(logging.getLogger("model_registry.signing"), LogConfig(instance_name="Test"))
+        manager = TrustManager(tmp_path / "cache", logger_adapter=logger)
+
+        with pytest.raises(InitializationError, match="not signed by this repository"):
+            manager.initialize(TUF_URL, root_url=wrong_root_url)
+        assert not manager.get_root_json_path(TUF_URL).exists()
+
+        manager.initialize(TUF_URL, root_url=ROOT_URL, force=True)
+        assert manager.get_root_json_path(TUF_URL).read_bytes() == good_root
+        assert manager.get_trust_config_path(TUF_URL).exists()
+
+        # The accepted root.json is reused from the cache, not downloaded again.
+        urlopen_calls = trust_manager_urlopen.call_count
+        manager.initialize(TUF_URL, root_url=ROOT_URL, force=True)
+        assert trust_manager_urlopen.call_count == urlopen_calls
