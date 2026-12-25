@@ -912,3 +912,121 @@ func TestGetExperimentRunsWithFilterQuery(t *testing.T) {
 		}
 	})
 }
+
+// An update must not delete the link to the experiment run: the properties behind experimentRunId.
+func TestUpdateArtifactKeepsExperimentRunLink(t *testing.T) {
+	service, cleanup := SetupModelRegistryService(t)
+	defer cleanup()
+
+	experiment, err := service.UpsertExperiment(&openapi.Experiment{Name: "test-link-experiment"})
+	require.NoError(t, err)
+	run, err := service.UpsertExperimentRun(&openapi.ExperimentRun{Name: new("test-link-run")}, experiment.Id)
+	require.NoError(t, err)
+
+	text := func(v string) map[string]openapi.MetadataValue {
+		return map[string]openapi.MetadataValue{"team": {MetadataStringValue: openapi.NewMetadataStringValue(v, "MetadataStringValue")}}
+	}
+	for _, artifact := range []*openapi.Artifact{
+		{ModelArtifact: &openapi.ModelArtifact{Name: new("linked-model"), CustomProperties: text("a")}},
+		{DocArtifact: &openapi.DocArtifact{Name: new("linked-doc")}},
+		{DataSet: &openapi.DataSet{Name: new("linked-dataset")}},
+		{Metric: &openapi.Metric{Name: new("linked-metric"), Value: new(0.5)}},
+		{Parameter: &openapi.Parameter{Name: new("linked-parameter"), Value: new("1")}},
+	} {
+		created, err := service.UpsertExperimentRunArtifact(artifact, *run.Id)
+		require.NoError(t, err)
+
+		var update openapi.Artifact
+		var id string
+		switch {
+		case created.ModelArtifact != nil:
+			id = *created.ModelArtifact.Id
+			update.ModelArtifact = &openapi.ModelArtifact{Id: &id, Description: new("updated")}
+		case created.DocArtifact != nil:
+			id = *created.DocArtifact.Id
+			// an explicit empty map removes the user's properties, not the link
+			update.DocArtifact = &openapi.DocArtifact{Id: &id, CustomProperties: map[string]openapi.MetadataValue{}}
+		case created.DataSet != nil:
+			id = *created.DataSet.Id
+			update.DataSet = &openapi.DataSet{Id: &id, Description: new("updated")}
+		case created.Metric != nil:
+			id = *created.Metric.Id
+			update.Metric = &openapi.Metric{Id: &id, Value: new(0.7)}
+		case created.Parameter != nil:
+			id = *created.Parameter.Id
+			update.Parameter = &openapi.Parameter{Id: &id, Description: new("updated")}
+		}
+		_, err = service.UpsertArtifact(&update)
+		require.NoError(t, err)
+
+		found, err := service.GetArtifacts("", api.ListOptions{
+			FilterQuery: new(fmt.Sprintf("id=%s AND experimentId=%s AND experimentRunId=%s", id, *experiment.Id, *run.Id)),
+		}, nil)
+		require.NoError(t, err)
+		assert.Len(t, found.Items, 1, "artifact %s lost its experiment run link", id)
+
+		if created.ModelArtifact != nil {
+			updated, err := service.GetArtifactById(id)
+			require.NoError(t, err)
+			assert.Equal(t, run.Id, updated.ModelArtifact.ExperimentRunId)
+			assert.Contains(t, updated.ModelArtifact.CustomProperties, "team")
+			assert.NotContains(t, updated.ModelArtifact.CustomProperties, "experiment_run_id")
+		}
+	}
+}
+
+// The link follows the run an artifact is logged to, not the ids in a request body.
+func TestArtifactExperimentRunLinkOnUpsert(t *testing.T) {
+	service, cleanup := SetupModelRegistryService(t)
+	defer cleanup()
+
+	experiment, err := service.UpsertExperiment(&openapi.Experiment{Name: "upsert-link-experiment"})
+	require.NoError(t, err)
+	run, err := service.UpsertExperimentRun(&openapi.ExperimentRun{Name: new("upsert-link-run")}, experiment.Id)
+	require.NoError(t, err)
+	otherRun, err := service.UpsertExperimentRun(&openapi.ExperimentRun{Name: new("upsert-link-other-run")}, experiment.Id)
+	require.NoError(t, err)
+	model, err := service.UpsertRegisteredModel(&openapi.RegisteredModel{Name: "upsert-link-model"})
+	require.NoError(t, err)
+	version, err := service.UpsertModelVersion(&openapi.ModelVersion{Name: "v1"}, model.Id)
+	require.NoError(t, err)
+
+	logged, err := service.UpsertExperimentRunArtifact(&openapi.Artifact{Metric: &openapi.Metric{
+		Name: new("upsert-link-metric"), Value: new(0.5),
+		CustomProperties: map[string]openapi.MetadataValue{
+			"team": {MetadataStringValue: openapi.NewMetadataStringValue("a", "MetadataStringValue")},
+		},
+	}}, *run.Id)
+	require.NoError(t, err)
+	id := logged.Metric.Id
+
+	// ids in the body do not move the artifact
+	updated, err := service.UpsertModelVersionArtifact(&openapi.Artifact{Metric: &openapi.Metric{
+		Id: id, Value: new(0.6), ExperimentId: new("7"), ExperimentRunId: new("999"),
+	}}, *version.Id)
+	require.NoError(t, err)
+	assert.Equal(t, experiment.Id, updated.Metric.ExperimentId)
+	assert.Equal(t, run.Id, updated.Metric.ExperimentRunId)
+	assert.Contains(t, updated.Metric.CustomProperties, "team")
+
+	// by name under the model version
+	updated, err = service.UpsertModelVersionArtifact(&openapi.Artifact{Metric: &openapi.Metric{Name: new("upsert-link-metric"), Value: new(0.7)}}, *version.Id)
+	require.NoError(t, err)
+	assert.Equal(t, id, updated.Metric.Id)
+	assert.Equal(t, run.Id, updated.Metric.ExperimentRunId)
+	assert.Contains(t, updated.Metric.CustomProperties, "team")
+
+	// logging to another run still moves the link
+	moved, err := service.UpsertExperimentRunArtifact(&openapi.Artifact{Metric: &openapi.Metric{Id: id, Value: new(0.8)}}, *otherRun.Id)
+	require.NoError(t, err)
+	assert.Equal(t, otherRun.Id, moved.Metric.ExperimentRunId)
+
+	// an artifact without a run is not linked by the ids in a body
+	plain, err := service.UpsertArtifact(&openapi.Artifact{DocArtifact: &openapi.DocArtifact{Name: new("upsert-link-doc")}})
+	require.NoError(t, err)
+	plain, err = service.UpsertArtifact(&openapi.Artifact{DocArtifact: &openapi.DocArtifact{
+		Id: plain.DocArtifact.Id, ExperimentId: experiment.Id, ExperimentRunId: run.Id,
+	}})
+	require.NoError(t, err)
+	assert.Nil(t, plain.DocArtifact.ExperimentRunId)
+}

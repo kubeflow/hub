@@ -90,6 +90,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 			if ma.CustomProperties == nil && existing.ModelArtifact.CustomProperties != nil {
 				withNotEditable.CustomProperties = existing.ModelArtifact.CustomProperties
 			}
+			keepExperimentLink(existing.ModelArtifact.ExperimentId, existing.ModelArtifact.ExperimentRunId, &withNotEditable.CustomProperties)
 
 			ma = &withNotEditable
 		}
@@ -135,6 +136,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 			if da.CustomProperties == nil && existing.DocArtifact.CustomProperties != nil {
 				withNotEditable.CustomProperties = existing.DocArtifact.CustomProperties
 			}
+			keepExperimentLink(existing.DocArtifact.ExperimentId, existing.DocArtifact.ExperimentRunId, &withNotEditable.CustomProperties)
 
 			da = &withNotEditable
 		}
@@ -181,6 +183,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 			if ds.CustomProperties == nil && existing.DataSet.CustomProperties != nil {
 				withNotEditable.CustomProperties = existing.DataSet.CustomProperties
 			}
+			keepExperimentLink(existing.DataSet.ExperimentId, existing.DataSet.ExperimentRunId, &withNotEditable.CustomProperties)
 
 			ds = &withNotEditable
 		}
@@ -232,6 +235,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 			if me.CustomProperties == nil && existing.Metric.CustomProperties != nil {
 				withNotEditable.CustomProperties = existing.Metric.CustomProperties
 			}
+			keepExperimentLink(existing.Metric.ExperimentId, existing.Metric.ExperimentRunId, &withNotEditable.CustomProperties)
 
 			me = &withNotEditable
 		} else {
@@ -251,6 +255,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 					if me.CustomProperties == nil && existing.Metric.CustomProperties != nil {
 						withNotEditable.CustomProperties = existing.Metric.CustomProperties
 					}
+					keepExperimentLink(existing.Metric.ExperimentId, existing.Metric.ExperimentRunId, &withNotEditable.CustomProperties)
 
 					me = &withNotEditable
 				} else if api.IgnoreNotFound(err) != nil {
@@ -303,6 +308,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 			if pa.CustomProperties == nil && existing.Parameter.CustomProperties != nil {
 				withNotEditable.CustomProperties = existing.Parameter.CustomProperties
 			}
+			keepExperimentLink(existing.Parameter.ExperimentId, existing.Parameter.ExperimentRunId, &withNotEditable.CustomProperties)
 
 			pa = &withNotEditable
 		} else {
@@ -322,6 +328,7 @@ func (b *ModelRegistryService) upsertArtifact(artifact *openapi.Artifact, parent
 					if pa.CustomProperties == nil && existing.Parameter.CustomProperties != nil {
 						withNotEditable.CustomProperties = existing.Parameter.CustomProperties
 					}
+					keepExperimentLink(existing.Parameter.ExperimentId, existing.Parameter.ExperimentRunId, &withNotEditable.CustomProperties)
 
 					pa = &withNotEditable
 				} else if api.IgnoreNotFound(err) != nil {
@@ -644,6 +651,17 @@ func setExperimentPropertiesOnCustomProperties(customProps *map[string]openapi.M
 			MetadataType: "MetadataIntValue",
 		},
 	}
+}
+
+// keepExperimentLink writes the ids of the stored artifact's experiment run back to
+// the custom properties, where they are stored. Reading an artifact moves them to
+// ExperimentId and ExperimentRunId, so saving a merged artifact would delete them.
+// Properties that already name a run are left as they are.
+func keepExperimentLink(experimentId, experimentRunId *string, customProps *map[string]openapi.MetadataValue) {
+	if _, ok := (*customProps)["experiment_run_id"]; ok || experimentId == nil || experimentRunId == nil {
+		return
+	}
+	setExperimentPropertiesOnCustomProperties(customProps, *experimentId, *experimentRunId)
 }
 
 // setExperimentPropertiesOnArtifact is a helper function that sets experiment_id and experiment_run_id
