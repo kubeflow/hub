@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Final, TypeAlias, TypeVar, overload
 
 from pydantic import BaseModel
+from sigstore._internal.tuf import DEFAULT_TUF_URL, STAGING_TUF_URL
 from typing_extensions import Self
 
 from .token import decode_jwt_payload, extract_client_id, k8s_sub_to_certificate_identity
@@ -18,6 +19,10 @@ T = TypeVar("T")
 U = TypeVar("U")
 
 DEFAULT_IGNORE_PATHS: Final[tuple[PathLike]] = (".cache",)
+
+# Sigstore's own TUF repositories serve only versioned roots (1.root.json, ...), not
+# root.json; sigstore and cosign ship their roots, so they need no root_url.
+SIGSTORE_TUF_URLS: Final[frozenset[str]] = frozenset({DEFAULT_TUF_URL, STAGING_TUF_URL})
 
 
 class SigningConfig(BaseModel):
@@ -80,7 +85,8 @@ class SigningConfig(BaseModel):
         Other values are calculated or use sensible defaults:
         - identity_token_path defaults to /var/run/secrets/kubernetes.io/serviceaccount/token
           (the service account token from the workspace/workbench where code is running)
-        - root_url defaults to {tuf_url}/root.json
+        - root_url defaults to {tuf_url}/root.json, except for Sigstore's own TUF repositories
+          (tuf-repo-cdn.sigstore.dev and tuf-repo-cdn.sigstage.dev), whose roots are built in
         - oidc_issuer, client_id, certificate_identity are extracted from identity token if available
           For Kubernetes service account tokens, certificate_identity is converted from sub claim
           (system:serviceaccount:namespace:name) to certificate SAN format
@@ -88,7 +94,7 @@ class SigningConfig(BaseModel):
 
         Args:
             tuf_url: TUF server URL (env: SIGSTORE_TUF_URL)
-            root_url: URL to TUF root.json (default: {tuf_url}/root.json)
+            root_url: URL to TUF root.json (default: {tuf_url}/root.json, none for Sigstore's own TUF)
             root_checksum: SHA256 checksum of root.json
             identity_token_path: Path to identity token file (default: /var/run/secrets/kubernetes.io/serviceaccount/token)
             fulcio_url: Fulcio server URL (env: SIGSTORE_FULCIO_URL)
@@ -120,9 +126,16 @@ class SigningConfig(BaseModel):
             if k8s_token_path.exists():
                 resolved_identity_token_path = k8s_token_path
 
-        # Default root_url to {tuf_url}/root.json
+        # Default root_url to {tuf_url}/root.json. Sigstore's own TUF repositories get none,
+        # unless a root_checksum is given, which only a downloaded root.json can be checked
+        # against. cosign recognises them only by their exact URL, so drop a trailing slash.
         resolved_root_url = root_url
-        if resolved_root_url is None and resolved_tuf_url is not None:
+        if resolved_tuf_url is not None and resolved_tuf_url.rstrip("/") in SIGSTORE_TUF_URLS:
+            resolved_tuf_url = resolved_tuf_url.rstrip("/")
+            sigstore_tuf = root_checksum is None
+        else:
+            sigstore_tuf = False
+        if resolved_root_url is None and resolved_tuf_url is not None and not sigstore_tuf:
             resolved_root_url = f"{resolved_tuf_url}/root.json"
 
         # Try to extract values from identity token

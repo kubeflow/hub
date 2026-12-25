@@ -803,6 +803,24 @@ class TestImageSignerFromConfig:
         assert config.tuf_url == "https://tuf.example.com"
         assert config.root_url == "https://tuf.example.com/root.json"
 
+    @pytest.mark.parametrize("tuf_url", ["https://tuf-repo-cdn.sigstore.dev", "https://tuf-repo-cdn.sigstage.dev/"])
+    def test_no_default_root_url_for_sigstore_tuf(self, monkeypatch, tuf_url):
+        """Test the Sigstore TUF repositories, which serve no root.json, get no default root_url."""
+        monkeypatch.setenv("SIGSTORE_TUF_URL", tuf_url)
+
+        config = SigningConfig.create()
+
+        assert config.tuf_url == tuf_url.rstrip("/")
+        assert config.root_url is None
+
+    def test_sigstore_tuf_with_root_checksum_keeps_default_root_url(self, monkeypatch):
+        """Test a root_checksum still gets a root.json to check, even for the Sigstore TUF."""
+        monkeypatch.setenv("SIGSTORE_TUF_URL", "https://tuf-repo-cdn.sigstore.dev")
+
+        config = SigningConfig.create(root_checksum="abc123")
+
+        assert config.root_url == "https://tuf-repo-cdn.sigstore.dev/root.json"
+
     def test_explicit_root_url_overrides_default(self, monkeypatch):
         """Test explicit root_url overrides the default."""
         monkeypatch.setenv("SIGSTORE_TUF_URL", "https://tuf.example.com")
