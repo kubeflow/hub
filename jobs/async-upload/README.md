@@ -98,7 +98,9 @@ See asterisks below table for details
 
 ## Upload Intent Types
 
-The job supports different intent types that determine how it interacts with the Model Registry:
+All three intents use a fresh temporary directory under `MODEL_SYNC_STORAGE_PATH` for each attempt.
+The job removes that directory on success or failure and leaves existing files on the volume untouched.
+If the download contains no files, the job fails before signing or uploading.
 
 ### `update_artifact`
 
