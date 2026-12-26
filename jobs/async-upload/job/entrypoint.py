@@ -2,23 +2,25 @@ import asyncio
 import json
 import logging
 import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from model_registry.signing import Signer
 
-from job.upload import perform_upload
 from .config import get_config
+from .download import perform_download
+from .models import CreateModelIntent, CreateVersionIntent, StorageConfig, UpdateArtifactIntent
 from .mr_client import (
-    validate_and_get_model_registry_client,
-    set_artifact_pending,
-    update_model_artifact_uri,
+    CreatedEntityIds,
     create_model_and_artifact,
     create_version_and_artifact,
+    set_artifact_pending,
+    update_model_artifact_uri,
+    validate_and_get_model_registry_client,
     validate_create_model_intent,
     validate_create_version_intent,
-    CreatedEntityIds,
 )
-from .models import CreateModelIntent, CreateVersionIntent, UpdateArtifactIntent
-from .download import perform_download
+from .upload import perform_upload
 
 # Configure logging
 log_level = os.getenv("LOGLEVEL", logging.INFO)
@@ -54,6 +56,24 @@ class UploadJob:
     def __init__(self, signer, config):
         self.signer = signer
         self.config = config
+
+    def transfer_model(self) -> str:
+        """Sign and upload only the files downloaded by this attempt."""
+        storage = Path(self.config.storage.path)
+        storage.mkdir(parents=True, exist_ok=True)
+        # A mounted volume may still contain files from an earlier attempt.
+        with TemporaryDirectory(dir=storage) as model_dir:
+            config = self.config.model_copy(update={"storage": StorageConfig(path=model_dir)})
+            perform_download(config)
+            if not any(path.is_file() for path in Path(model_dir).rglob("*")):
+                raise ValueError("No model files were downloaded from the source")
+
+            self.sign_model(model_dir)
+            uri = perform_upload(config)
+
+        if uri.startswith("oci://"):
+            self.sign_image(uri.removeprefix("oci://"))
+        return uri
 
     def sign_model(self, model_path: str) -> None:
         """Sign and verify model files locally.
@@ -138,14 +158,7 @@ async def main() -> None:
         if isinstance(intent, UpdateArtifactIntent):
             logger.info("📋 Processing update_artifact intent")
             await set_artifact_pending(client, intent.artifact_id)
-            perform_download(config)
-
-            job.sign_model(config.storage.path)
-            uri = perform_upload(config)
-
-            if uri.startswith("oci://"):
-                image_ref = uri.removeprefix("oci://")
-                job.sign_image(image_ref)
+            uri = job.transfer_model()
 
             # Pass through optional model_id and version_id if provided
             entity_ids = await update_model_artifact_uri(
@@ -163,14 +176,7 @@ async def main() -> None:
             # Fast-fail validation before any expensive operations
             logger.info("🔍 Validating create_model intent...")
             await validate_create_model_intent(client, config.metadata)
-            perform_download(config)
-
-            job.sign_model(config.storage.path)
-            uri = perform_upload(config)
-
-            if uri.startswith("oci://"):
-                image_ref = uri.removeprefix("oci://")
-                job.sign_image(image_ref)
+            uri = job.transfer_model()
 
             entity_ids = await create_model_and_artifact(client, config.metadata, uri)
         elif isinstance(intent, CreateVersionIntent):
@@ -180,14 +186,7 @@ async def main() -> None:
             # Fast-fail validation before any expensive operations
             logger.info("🔍 Validating create_version intent...")
             await validate_create_version_intent(client, intent.model_id, config.metadata)
-            perform_download(config)
-
-            job.sign_model(config.storage.path)
-            uri = perform_upload(config)
-
-            if uri.startswith("oci://"):
-                image_ref = uri.removeprefix("oci://")
-                job.sign_image(image_ref)
+            uri = job.transfer_model()
 
             entity_ids = await create_version_and_artifact(client, intent.model_id, config.metadata, uri)
         else:
