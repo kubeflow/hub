@@ -5,9 +5,13 @@ import shutil
 import base64
 import json
 from pathlib import Path
-import pytest
-from job.config import get_config
 
+import pytest
+import yaml
+from model_registry.types import ModelArtifact
+from pydantic import ValidationError
+
+from job.config import _load_configmap_metadata, get_config
 from job.models import S3StorageConfig, OCIStorageConfig, URISourceStorageConfig
 
 MR_PREFIX = "MODEL_SYNC"
@@ -205,6 +209,28 @@ def test_env_based_s3_to_oci_config(
 
     assert config.model.intent.artifact_id == update_artifact_intent_env_vars["model_artifact_id"]
     assert config.registry.server_address == update_artifact_intent_env_vars["registry_server_address"]
+
+
+@pytest.mark.parametrize("intent", ["create_model", "create_version"])
+def test_sample_configmap_custom_properties(tmp_path, intent):
+    sample = Path(__file__).parents[1] / "samples" / f"{intent}_example.yaml"
+    configmap = next(yaml.safe_load_all(sample.read_text()))
+    for key, value in configmap["data"].items():
+        (tmp_path / key).write_text(value)
+
+    metadata = _load_configmap_metadata(tmp_path)
+    artifact = ModelArtifact(custom_properties=metadata.model_artifact.custom_properties)
+    assert artifact.custom_properties == json.loads(configmap["data"]["ModelArtifact.custom_properties"])
+
+
+@pytest.mark.parametrize("resource", ["RegisteredModel", "ModelVersion", "ModelArtifact"])
+@pytest.mark.parametrize("invalid_value", [["en", "es"], {"language": "en"}, None])
+def test_configmap_rejects_unsupported_custom_properties(tmp_path, resource, invalid_value):
+    (tmp_path / "RegisteredModel.name").write_text("my-model")
+    (tmp_path / f"{resource}.custom_properties").write_text(json.dumps({"languages": invalid_value}))
+
+    with pytest.raises(ValidationError, match=r"custom_properties\.languages"):
+        _load_configmap_metadata(tmp_path)
 
 
 def test_params_based_config():

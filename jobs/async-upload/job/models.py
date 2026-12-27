@@ -4,7 +4,9 @@ Configuration models for the async upload job using Pydantic for type safety and
 from __future__ import annotations
 from enum import StrEnum
 import logging
-from typing import Union, Annotated, Literal
+from typing import Literal, Union
+
+from model_registry.types import SupportedTypes
 from pydantic import BaseModel, Field, model_validator, ConfigDict
 
 
@@ -175,7 +177,7 @@ class RegisteredModelMetadata(BaseModel):
     id: str | None = None  # Alternative to name for existing models
     description: str | None = None
     owner: str | None = None
-    custom_properties: dict | None = None
+    custom_properties: dict[str, SupportedTypes] | None = None
 
     @model_validator(mode='after')
     def validate_name_or_id(self) -> 'RegisteredModelMetadata':
@@ -192,7 +194,7 @@ class ModelVersionMetadata(BaseModel):
     name: str | None = None
     description: str | None = None
     author: str | None = None
-    custom_properties: dict | None = None
+    custom_properties: dict[str, SupportedTypes] | None = None
 
 
 class ModelArtifactMetadata(BaseModel):
@@ -208,7 +210,7 @@ class ModelArtifactMetadata(BaseModel):
     model_source_group: str | None = None
     model_source_id: str | None = None
     model_source_name: str | None = None
-    custom_properties: dict | None = None
+    custom_properties: dict[str, SupportedTypes] | None = None
 
 
 class ConfigMapMetadata(BaseModel):
