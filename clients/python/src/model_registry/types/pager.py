@@ -163,7 +163,7 @@ class Pager(Generic[T], Iterator[T], AsyncIterator[T]):
         except StopIteration:
             self.restart()
             raise
-            
+
         if self._start is None:
             self._start = self.options.next_page_token
         elif check_looping and self.options.next_page_token == self._start:
@@ -180,7 +180,7 @@ class Pager(Generic[T], Iterator[T], AsyncIterator[T]):
         except StopAsyncIteration:
             self.restart()
             raise
-            
+
         if self._start is None:
             self._start = self.options.next_page_token
         elif check_looping and self.options.next_page_token == self._start:
