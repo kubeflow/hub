@@ -1,4 +1,4 @@
-import { useFetchState, FetchStateCallbackPromise } from 'mod-arch-core';
+import { APIOptions, useFetchState } from 'mod-arch-core';
 import React from 'react';
 import {
   CatalogFilterOptionsList,
@@ -13,8 +13,9 @@ type PaginatedCatalogModelList = {
   size: number;
   pageSize: number;
   nextPageToken: string;
-  loadMore: () => void;
+  loadMore: () => Promise<void>;
   isLoadingMore: boolean;
+  loadMoreError?: Error;
   hasMore: boolean;
   refresh: () => void;
 };
@@ -48,9 +49,11 @@ export const useCatalogModelsBySources = (
   const [totalSize, setTotalSize] = React.useState(0);
   const [nextPageToken, setNextPageToken] = React.useState('');
   const [isLoadingMore, setIsLoadingMore] = React.useState(false);
+  const [loadMoreError, setLoadMoreError] = React.useState<Error>();
+  const pendingPage = React.useRef<AbortController>();
 
-  const fetchModels = React.useCallback<FetchStateCallbackPromise<CatalogModelList>>(
-    (opts) => {
+  const fetchModels = React.useCallback(
+    (opts: APIOptions, token?: string): Promise<CatalogModelList> => {
       if (!apiAvailable) {
         return Promise.reject(new Error('API not yet available'));
       }
@@ -61,6 +64,7 @@ export const useCatalogModelsBySources = (
         sourceLabel,
         {
           pageSize: pageSize.toString(),
+          ...(token && { nextPageToken: token }),
           ...(sortBy && { orderBy: sortBy }),
           ...(sortOrder && { sortOrder }),
         },
@@ -94,7 +98,7 @@ export const useCatalogModelsBySources = (
   );
 
   React.useEffect(() => {
-    if (loaded && !error && firstPageData.items.length > 0) {
+    if (loaded && !error) {
       setAllItems(firstPageData.items);
       setTotalSize(firstPageData.size);
       setNextPageToken(firstPageData.nextPageToken);
@@ -102,81 +106,58 @@ export const useCatalogModelsBySources = (
   }, [firstPageData, loaded, error]);
 
   const loadMore = React.useCallback(async () => {
-    if (!nextPageToken || isLoadingMore || !apiAvailable) {
+    if (!nextPageToken || pendingPage.current || !apiAvailable) {
       return;
     }
 
+    const controller = new AbortController();
+    pendingPage.current = controller;
     setIsLoadingMore(true);
+    setLoadMoreError(undefined);
 
     try {
-      const response = await api.getCatalogModelsBySource(
-        {},
-        sourceId,
-        sourceLabel,
-        {
-          pageSize: pageSize.toString(),
-          nextPageToken,
-          ...(sortBy && { orderBy: sortBy }),
-          ...(sortOrder && { sortOrder }),
-        },
-        searchQuery.trim() || undefined,
-        filterData,
-        filterOptions,
-        filterQuery,
-        performanceParams,
-      );
-
-      setAllItems((prev) => [...prev, ...response.items]);
-      setTotalSize(response.size);
-      setNextPageToken(response.nextPageToken);
+      const response = await fetchModels({ signal: controller.signal }, nextPageToken);
+      if (!controller.signal.aborted) {
+        setAllItems((prev) => [...prev, ...response.items]);
+        setTotalSize(response.size);
+        setNextPageToken(response.nextPageToken);
+      }
     } catch (err) {
-      throw new Error(
-        `Failed to load more models: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      if (!controller.signal.aborted) {
+        setLoadMoreError(err instanceof Error ? err : new Error(String(err)));
+      }
     } finally {
-      setIsLoadingMore(false);
+      // A new query may already be loading another page.
+      if (pendingPage.current === controller) {
+        pendingPage.current = undefined;
+        setIsLoadingMore(false);
+      }
     }
-  }, [
-    api,
-    apiAvailable,
-    sourceId,
-    pageSize,
-    searchQuery,
-    nextPageToken,
-    isLoadingMore,
-    sourceLabel,
-    filterData,
-    filterOptions,
-    filterQuery,
-    sortBy,
-    sortOrder,
-    performanceParams,
-  ]);
+  }, [apiAvailable, fetchModels, nextPageToken]);
+
+  const cancelPendingPage = React.useCallback(() => {
+    pendingPage.current?.abort();
+    pendingPage.current = undefined;
+  }, []);
+
+  const resetPagination = React.useCallback(() => {
+    setAllItems([]);
+    setTotalSize(0);
+    setNextPageToken('');
+    setIsLoadingMore(false);
+    setLoadMoreError(undefined);
+  }, []);
 
   React.useEffect(() => {
-    setAllItems([]);
-    setTotalSize(0);
-    setNextPageToken('');
-    setIsLoadingMore(false);
-  }, [
-    sourceId,
-    searchQuery,
-    sourceLabel,
-    filterData,
-    filterOptions,
-    filterQuery,
-    sortBy,
-    sortOrder,
-    performanceParams,
-  ]);
+    resetPagination();
+    return cancelPendingPage;
+  }, [fetchModels, cancelPendingPage, resetPagination]);
 
   const refresh = React.useCallback(() => {
-    setAllItems([]);
-    setTotalSize(0);
-    setNextPageToken('');
-    setIsLoadingMore(false);
+    cancelPendingPage();
+    resetPagination();
     refetch();
-  }, [refetch]);
+  }, [cancelPendingPage, resetPagination, refetch]);
 
   const paginatedData: PaginatedCatalogModelList = {
     items: allItems,
@@ -185,6 +166,7 @@ export const useCatalogModelsBySources = (
     nextPageToken,
     loadMore,
     isLoadingMore,
+    loadMoreError,
     hasMore: Boolean(nextPageToken),
     refresh,
   };
