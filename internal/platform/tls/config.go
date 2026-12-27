@@ -75,7 +75,13 @@ func (c *TLSConfig) BuildTLSConfig() (*tls.Config, error) {
 		tlsConfig.VerifyConnection = verifyPeerChain(rootCAs)
 	}
 
-	if c.CertPath != "" && c.KeyPath != "" {
+	// A client certificate needs both files. Reject half a pair rather than connecting without
+	// the certificate, matching the Postgres driver, which refuses sslcert without sslkey.
+	if (c.CertPath == "") != (c.KeyPath == "") {
+		return nil, fmt.Errorf("SSL certificate and key must be set together (cert: %q, key: %q)", c.CertPath, c.KeyPath)
+	}
+
+	if c.CertPath != "" {
 		cert, err := tls.LoadX509KeyPair(c.CertPath, c.KeyPath)
 		if err != nil {
 			return nil, fmt.Errorf("failed to load SSL certificate pair (cert: %s, key: %s): %w",
