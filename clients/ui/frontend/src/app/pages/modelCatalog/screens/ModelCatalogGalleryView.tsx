@@ -216,6 +216,7 @@ const ModelCatalogGalleryView: React.FC<ModelCatalogPageProps> = ({
       getItemKey={(model: CatalogModel) => `${model.name}/${model.source_id}`}
       hasMore={catalogModels.hasMore}
       isLoadingMore={catalogModels.isLoadingMore}
+      loadMoreError={catalogModels.loadMoreError}
       onLoadMore={catalogModels.loadMore}
       loadMoreLabel="Load more models"
       loadingMoreLabel="Loading more catalog models..."

@@ -24,6 +24,7 @@ type CatalogGalleryLayoutProps<T> = {
   gridSpans?: CatalogGridSpans;
   hasMore?: boolean;
   isLoadingMore?: boolean;
+  loadMoreError?: Error;
   onLoadMore?: () => void;
   loadMoreLabel?: string;
   loadingMoreLabel?: string;
@@ -45,6 +46,7 @@ function CatalogGalleryLayout<T>({
   gridSpans: gridSpansProp = DEFAULT_CATALOG_GRID_SPANS,
   hasMore = false,
   isLoadingMore = false,
+  loadMoreError,
   onLoadMore,
   loadMoreLabel = 'Load more',
   loadingMoreLabel = 'Loading more...',
@@ -112,6 +114,16 @@ function CatalogGalleryLayout<T>({
           </GridItem>
         ))}
       </Grid>
+      {loadMoreError && (
+        <Alert
+          variant="danger"
+          isInline
+          title="Failed to load more results"
+          className="pf-v6-u-mt-lg"
+        >
+          {loadMoreError.message}
+        </Alert>
+      )}
       {hasMore && (
         <Bullseye className="pf-v6-u-mt-lg">
           {isLoadingMore ? (
