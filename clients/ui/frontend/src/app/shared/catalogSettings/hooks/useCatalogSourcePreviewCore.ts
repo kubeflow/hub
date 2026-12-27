@@ -76,6 +76,14 @@ export const useCatalogSourcePreviewCore = <TItem, TSummary, TRequest>({
   const previewStateRef = React.useRef(previewState);
   previewStateRef.current = previewState;
 
+  // Loading and errors belong to the active preview, even when switching to a cached tab.
+  const activeRequest = React.useRef<AbortController>();
+  const cancelPreview = React.useCallback(() => {
+    activeRequest.current?.abort();
+    activeRequest.current = undefined;
+  }, []);
+  React.useEffect(() => cancelPreview, [cancelPreview]);
+
   const hasFormChanged = React.useMemo(() => {
     if (!previewState.lastPreviewedData) {
       return false;
@@ -95,10 +103,16 @@ export const useCatalogSourcePreviewCore = <TItem, TSummary, TRequest>({
         CatalogSettingsPreviewTab.INCLUDED,
       );
 
+      if (loadMore && (activeRequest.current || !currentState.tabStates[targetTab].hasMore)) {
+        return;
+      }
+
+      cancelPreview();
       if (!apiAvailable) {
         setPreviewState((prev) => ({
           ...prev,
           isLoadingInitial: false,
+          isLoadingMore: false,
           error: new Error('API is not available'),
         }));
         return;
@@ -112,7 +126,12 @@ export const useCatalogSourcePreviewCore = <TItem, TSummary, TRequest>({
       } else if (loadMore) {
         setPreviewState((prev) => ({ ...prev, isLoadingMore: true }));
       } else if (switchToTab) {
-        setPreviewState((prev) => ({ ...prev, activeTab: switchToTab, isLoadingInitial: true }));
+        setPreviewState((prev) => ({
+          ...prev,
+          activeTab: switchToTab,
+          isLoadingInitial: true,
+          isLoadingMore: false,
+        }));
       }
 
       let requestData: TRequest;
@@ -126,12 +145,18 @@ export const useCatalogSourcePreviewCore = <TItem, TSummary, TRequest>({
 
       const nextPageToken = loadMore ? currentState.tabStates[targetTab].nextPageToken : undefined;
 
+      const controller = new AbortController();
+      activeRequest.current = controller;
+      const { signal } = controller;
       try {
-        const result = await previewApi({}, requestData, {
+        const result = await previewApi({ signal }, requestData, {
           filterStatus: targetTab,
           pageSize: DEFAULT_PREVIEW_PAGE_SIZE,
           nextPageToken,
         });
+        if (signal.aborted) {
+          return;
+        }
 
         setPreviewState((prev) => {
           const currentTabState = prev.tabStates[targetTab];
@@ -155,6 +180,9 @@ export const useCatalogSourcePreviewCore = <TItem, TSummary, TRequest>({
           };
         });
       } catch (error) {
+        if (signal.aborted) {
+          return;
+        }
         const err = error instanceof Error ? error : new Error('Failed to preview source');
         setPreviewState((prev) => ({
           ...prev,
@@ -162,9 +190,13 @@ export const useCatalogSourcePreviewCore = <TItem, TSummary, TRequest>({
           isLoadingMore: false,
           error: err,
         }));
+      } finally {
+        if (activeRequest.current === controller) {
+          activeRequest.current = undefined;
+        }
       }
     },
-    [apiAvailable, buildPreviewRequest, previewApi],
+    [apiAvailable, buildPreviewRequest, cancelPreview, previewApi],
   );
 
   const handleTabChange = React.useCallback(
@@ -177,10 +209,17 @@ export const useCatalogSourcePreviewCore = <TItem, TSummary, TRequest>({
       if (tabState.items.length === 0) {
         handlePreviewInternal({ switchToTab: newTab });
       } else {
-        setPreviewState((prev) => ({ ...prev, activeTab: newTab }));
+        cancelPreview();
+        setPreviewState((prev) => ({
+          ...prev,
+          activeTab: newTab,
+          isLoadingInitial: false,
+          isLoadingMore: false,
+          error: undefined,
+        }));
       }
     },
-    [handlePreviewInternal],
+    [cancelPreview, handlePreviewInternal],
   );
 
   const handleLoadMore = React.useCallback(() => {
