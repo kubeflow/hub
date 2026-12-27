@@ -516,8 +516,8 @@ def _upload_to_s3(  # noqa: C901
     Returns:  The S3 URI path of the uploaded files.
 
     Raises:
-        StoreError if `path` does not exist.
-        StoreError if `path_prefix` is not set.
+        ValueError: If `path` does not exist or contains no files.
+        StoreError: If `path_prefix` is not set.
     """
     path_prefix = path_prefix.rstrip("/")
 
@@ -528,6 +528,10 @@ def _upload_to_s3(  # noqa: C901
         region=region,  # type: ignore[arg-type]
     )
     files = _get_files_from_path(path)
+    if not files:
+        msg = f"No files found at path '{path}'. Please ensure the directory contains at least one file."
+        raise ValueError(msg)
+
     for absolute_path_filename, relative_path_filename in files:
         # S3 keys always use "/", whatever the local path separator is.
         s3_key = posixpath.join(path_prefix, Path(relative_path_filename).as_posix())

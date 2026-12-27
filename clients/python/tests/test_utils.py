@@ -391,6 +391,20 @@ def test_get_files_from_path_multiple_files(get_temp_dir_with_models):
 
 
 
+@pytest.mark.parametrize("nested", [False, True], ids=["empty", "nested-empty"])
+def test_upload_to_s3_rejects_empty_directory(tmp_path, mocker, nested):
+    if nested:
+        (tmp_path / "sub" / "nested").mkdir(parents=True)
+    s3 = mocker.Mock()
+
+    with pytest.raises(ValueError, match="No files found"):
+        utils._upload_to_s3(
+            str(tmp_path), "bucket", s3, "models/v1", endpoint_url="http://minio:9000", region="us-east-1"
+        )
+
+    s3.upload_file.assert_not_called()
+
+
 def test_upload_to_s3_uses_forward_slashes_in_keys(tmp_path):
     (tmp_path / "sub").mkdir()
     (tmp_path / "config.json").write_text("{}")
