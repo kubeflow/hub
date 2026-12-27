@@ -295,6 +295,28 @@ func TestBuildTLSConfig_ErrorCases(t *testing.T) {
 			wantErrorMsg: "failed to parse SSL root certificate",
 		},
 		{
+			name: "cert without key",
+			setupConfig: func(t *testing.T) *tlsconfig.TLSConfig {
+				certFile := filepath.Join(t.TempDir(), "cert.pem")
+				if err := os.WriteFile(certFile, []byte(testCert), 0644); err != nil {
+					t.Fatalf("Failed to write cert file: %v", err)
+				}
+				return tlsconfig.NewTLSConfig(certFile, "", "", "", "", false)
+			},
+			wantErrorMsg: "SSL certificate and key must be set together",
+		},
+		{
+			name: "key without cert",
+			setupConfig: func(t *testing.T) *tlsconfig.TLSConfig {
+				keyFile := filepath.Join(t.TempDir(), "key.pem")
+				if err := os.WriteFile(keyFile, []byte(testKey), 0644); err != nil {
+					t.Fatalf("Failed to write key file: %v", err)
+				}
+				return tlsconfig.NewTLSConfig("", keyFile, "", "", "", true)
+			},
+			wantErrorMsg: "SSL certificate and key must be set together",
+		},
+		{
 			name: "invalid cipher suites",
 			setupConfig: func(t *testing.T) *tlsconfig.TLSConfig {
 				return tlsconfig.NewTLSConfig("", "", "", "", "INVALID_CIPHER_SUITE:ANOTHER_INVALID_CIPHER", false)
