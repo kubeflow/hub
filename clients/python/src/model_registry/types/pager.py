@@ -158,11 +158,16 @@ class Pager(Generic[T], Iterator[T], AsyncIterator[T]):
     def __next__(self) -> T:
         check_looping = self._needs_fetch()
 
-        item = self._next_item()
+        try:
+            item = self._next_item()
+        except StopIteration:
+            self.restart()
+            raise
 
         if self._start is None:
             self._start = self.options.next_page_token
         elif check_looping and self.options.next_page_token == self._start:
+            self.restart()
             raise StopIteration
 
         return item
@@ -170,11 +175,16 @@ class Pager(Generic[T], Iterator[T], AsyncIterator[T]):
     async def __anext__(self) -> T:
         check_looping = self._needs_fetch()
 
-        item = await self._anext_item()
+        try:
+            item = await self._anext_item()
+        except StopAsyncIteration:
+            self.restart()
+            raise
 
         if self._start is None:
             self._start = self.options.next_page_token
         elif check_looping and self.options.next_page_token == self._start:
+            self.restart()
             raise StopAsyncIteration
 
         return item
