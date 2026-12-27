@@ -1,6 +1,8 @@
 import '@testing-library/jest-dom';
 import React from 'react';
-import { render, act } from '@testing-library/react';
+import { renderHook, act } from '@testing-library/react';
+import { useQueryParamNamespaces } from 'mod-arch-core';
+import { getModelTransferJobByName } from '~/app/api/service';
 import {
   TransferJobNotificationsProvider,
   TransferJobNotificationsContext,
@@ -20,13 +22,13 @@ jest.mock('~/app/hooks/useNotification', () => ({
 }));
 
 jest.mock('mod-arch-core', () => ({
-  useQueryParamNamespaces: () => ({}),
+  useQueryParamNamespaces: jest.fn(),
 }));
 
 const mockGetModelTransferJobByName = jest.fn();
 
 jest.mock('~/app/api/service', () => ({
-  getModelTransferJobByName: () => mockGetModelTransferJobByName,
+  getModelTransferJobByName: jest.fn(() => mockGetModelTransferJobByName),
 }));
 
 jest.mock('~/app/utilities/const', () => ({
@@ -50,41 +52,119 @@ const mockJobResponse = (name: string, status: ModelTransferJobStatus) => ({
   status,
 });
 
-const renderWithWatcher = async (jobName: string) => {
-  function TestConsumer() {
-    const { watchJob } = React.useContext(TransferJobNotificationsContext);
-    React.useEffect(() => {
-      watchJob({
-        jobName,
-        jobNamespace: 'test-namespace',
-        registryName: 'mr-sample',
-        displayParams: { versionModelName: 'My Model / v1', mrName: 'mr-sample' },
-      });
-    }, [watchJob]);
-    return null;
-  }
+const delay = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
 
-  await act(async () => {
-    render(
-      <TransferJobNotificationsProvider>
-        <TestConsumer />
-      </TransferJobNotificationsProvider>,
-    );
+const watchedJob = (jobName: string, jobNamespace = 'test-namespace') => ({
+  jobName,
+  jobNamespace,
+  registryName: 'mr-sample',
+  displayParams: { versionModelName: 'My Model / v1', mrName: 'mr-sample' },
+});
+
+const renderWithWatcher = async (jobName: string, ...others: ReturnType<typeof watchedJob>[]) => {
+  const hook = renderHook(() => React.useContext(TransferJobNotificationsContext), {
+    wrapper: TransferJobNotificationsProvider,
   });
 
   await act(async () => {
-    await Promise.resolve();
+    hook.result.current.watchJob(watchedJob(jobName));
+    others.forEach(hook.result.current.watchJob);
   });
+  return hook;
 };
 
 describe('TransferJobNotificationsContext', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.useFakeTimers();
+    jest.mocked(useQueryParamNamespaces).mockReturnValue({ namespace: 'registry-ns' });
+    mockGetModelTransferJobByName.mockReset();
   });
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('polls other jobs without repeating a slow request or a completed notification', async () => {
+    mockGetModelTransferJobByName.mockImplementation(async (_, __, name: string) => {
+      if (name === 'slow') {
+        await delay(1500);
+      }
+      return mockJobResponse(name, ModelTransferJobStatus.COMPLETED);
+    });
+    await renderWithWatcher('slow', watchedJob('fast'));
+    expect(mockNotification.success).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(3000);
+    });
+    expect(mockNotification.success).toHaveBeenCalledTimes(2);
+    expect(mockGetModelTransferJobByName).toHaveBeenCalledTimes(2);
+  });
+
+  it('only watches the same transfer once', async () => {
+    mockGetModelTransferJobByName.mockResolvedValue(
+      mockJobResponse('upload', ModelTransferJobStatus.COMPLETED),
+    );
+    await renderWithWatcher('upload', watchedJob('upload'));
+    expect(mockGetModelTransferJobByName).toHaveBeenCalledTimes(1);
+    expect(mockNotification.success).toHaveBeenCalledTimes(1);
+  });
+
+  it('continues watching a same-name job in another namespace', async () => {
+    mockGetModelTransferJobByName
+      .mockResolvedValueOnce(mockJobResponse('upload', ModelTransferJobStatus.COMPLETED))
+      .mockResolvedValueOnce(mockJobResponse('upload', ModelTransferJobStatus.RUNNING))
+      .mockResolvedValueOnce(mockJobResponse('upload', ModelTransferJobStatus.FAILED));
+    await renderWithWatcher('upload', watchedJob('upload', 'other-namespace'));
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1000);
+    });
+    expect(mockNotification.success).toHaveBeenCalledTimes(1);
+    expect(mockNotification.error).toHaveBeenCalledTimes(1);
+    expect(mockGetModelTransferJobByName).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'other-namespace',
+      'upload',
+    );
+  });
+
+  it('keeps polling the original registry namespace after navigation', async () => {
+    mockGetModelTransferJobByName.mockResolvedValue(
+      mockJobResponse('upload', ModelTransferJobStatus.RUNNING),
+    );
+    const { rerender } = await renderWithWatcher('upload');
+    jest.mocked(useQueryParamNamespaces).mockReturnValue({ namespace: 'another-registry-ns' });
+    rerender();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1000);
+    });
+    expect(getModelTransferJobByName).toHaveBeenLastCalledWith(
+      '/model-registry/api/v1/model_registry/mr-sample',
+      { namespace: 'registry-ns' },
+    );
+    expect(mockGetModelTransferJobByName).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not notify after the provider unmounts during a request', async () => {
+    mockGetModelTransferJobByName.mockImplementation(async () => {
+      await delay(500);
+      return mockJobResponse('upload', ModelTransferJobStatus.FAILED);
+    });
+    const { unmount } = await renderWithWatcher('upload');
+    unmount();
+    expect(mockGetModelTransferJobByName).toHaveBeenCalledWith(
+      { signal: expect.objectContaining({ aborted: true }) },
+      'test-namespace',
+      'upload',
+    );
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(mockNotification.error).not.toHaveBeenCalled();
+    expect(mockGetModelTransferJobByName).toHaveBeenCalledTimes(1);
   });
 
   it('shows success toast when a watched job completes', async () => {
