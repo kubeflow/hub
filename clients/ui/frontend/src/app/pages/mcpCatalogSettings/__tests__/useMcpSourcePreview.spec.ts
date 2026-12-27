@@ -117,7 +117,7 @@ describe('useMcpSourcePreview', () => {
     });
 
     expect(apiState.api.previewMcpCatalogSource).toHaveBeenCalledWith(
-      {},
+      { signal: expect.any(AbortSignal) },
       expect.any(Object),
       expect.objectContaining({
         filterStatus: CatalogSettingsPreviewTab.INCLUDED,
@@ -187,7 +187,7 @@ describe('useMcpSourcePreview', () => {
 
     expect(apiState.api.previewMcpCatalogSource).toHaveBeenCalledTimes(2);
     expect(apiState.api.previewMcpCatalogSource).toHaveBeenLastCalledWith(
-      {},
+      { signal: expect.any(AbortSignal) },
       expect.any(Object),
       expect.objectContaining({
         filterStatus: CatalogSettingsPreviewTab.EXCLUDED,

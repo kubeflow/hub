@@ -208,7 +208,7 @@ describe('useSourcePreview', () => {
     });
 
     expect(apiState.api.previewCatalogSource).toHaveBeenCalledWith(
-      {},
+      { signal: expect.any(AbortSignal) },
       expect.any(Object),
       expect.objectContaining({
         filterStatus: CatalogSettingsPreviewTab.INCLUDED,
@@ -285,7 +285,7 @@ describe('useSourcePreview', () => {
     // Should have called previewCatalogSource twice (once for included, once for excluded)
     expect(apiState.api.previewCatalogSource).toHaveBeenCalledTimes(2);
     expect(apiState.api.previewCatalogSource).toHaveBeenLastCalledWith(
-      {},
+      { signal: expect.any(AbortSignal) },
       expect.any(Object),
       expect.objectContaining({
         filterStatus: CatalogSettingsPreviewTab.EXCLUDED,
