@@ -44,7 +44,7 @@ data:
     {
       "model_size_mb": 438,
       "inference_time_ms": 120,
-      "supported_languages": ["en", "es", "fr"]
+      "supported_languages": "en,es,fr"
     }
 ---
 # Job definition using create_model intent

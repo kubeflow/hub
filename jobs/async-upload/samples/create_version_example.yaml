@@ -36,7 +36,7 @@ data:
     {
       "model_size_mb": 265,
       "inference_time_ms": 85,
-      "supported_languages": ["en", "es", "fr", "de", "it"],
+      "supported_languages": "en,es,fr,de,it",
       "compression_ratio": 0.6
     }
 ---

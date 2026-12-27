@@ -151,6 +151,10 @@ data:
     {"model_size_mb": 438, "inference_time_ms": 120}
 ```
 
+Each `custom_properties` entry is a JSON object whose values must be strings,
+booleans, integers, or floats. For example, use `{"supported_languages": "en,es,fr"}`
+for a list of language codes. The job validates these values before downloading the model.
+
 Mount the ConfigMap in your Job:
 
 ```yaml
