@@ -1371,3 +1371,33 @@ def test_save_to_s3_passes_region_to_client(monkeypatch, mocker, mock_get_regist
     )
 
     assert upload.call_args.kwargs["s3"].meta.region_name == "eu-west-1"
+
+
+def test_upload_artifact_and_register_model_rejects_empty_s3_directory(mocker, mock_get_registered_models, tmp_path):
+    client = ModelRegistry(server_address="http://localhost", author="test_author")
+    mocker.patch.object(client, "get_model_version", return_value=None)
+    register_model = mocker.patch.object(client, "register_model")
+    s3 = MagicMock()
+    mocker.patch("model_registry._client._connect_to_s3", return_value=(s3, None))
+
+    upload_params = utils.S3Params(
+        bucket_name="bucket",
+        s3_prefix="models",
+        endpoint_url="http://minio:9000",
+        access_key_id="access-key",
+        secret_access_key="secret-key",  # noqa: S106
+        region="us-east-1",
+    )
+
+    with pytest.raises(ValueError, match="No files found"):
+        client.upload_artifact_and_register_model(
+            name="model",
+            model_files_path=str(tmp_path),
+            upload_params=upload_params,
+            version="1",
+            model_format_name="onnx",
+            model_format_version="1",
+        )
+
+    s3.upload_file.assert_not_called()
+    register_model.assert_not_called()
