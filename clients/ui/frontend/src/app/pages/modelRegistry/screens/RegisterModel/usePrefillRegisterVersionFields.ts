@@ -12,6 +12,7 @@ type UsePrefillRegisterVersionFieldsArgs = {
 };
 
 type UsePrefillRegisterVersionFieldsReturnVal = {
+  setField: UpdateObjectAtPropAndValue<RegisterVersionFormData>;
   loadedPrefillData: boolean;
   loadPrefillDataError?: Error;
   latestVersion?: ModelVersion;
@@ -36,45 +37,52 @@ export const usePrefillRegisterVersionFields = ({
     !!registeredModel && (!loadedModelVersions || (!!latestVersion && !loadedModelArtifacts));
   const errorLoadingVersionOrArtifact = loadModelVersionsError || loadModelArtifactsError;
 
-  // Prefill fields from latest artifact if present. Repeat if selected model changes.
-  const prefilledForModelId = React.useRef<string | undefined>();
-  React.useEffect(() => {
-    if (
-      registeredModel &&
-      registeredModel.id !== prefilledForModelId.current &&
-      !isLoadingVersionOrArtifact
-    ) {
-      prefilledForModelId.current = registeredModel.id;
-      if (latestArtifact) {
-        setData('sourceModelFormat', latestArtifact.modelFormatName || '');
-        setData('sourceModelFormatVersion', latestArtifact.modelFormatVersion || '');
-
-        const decodedUri = (latestArtifact.uri && uriToStorageFields(latestArtifact.uri)) || null;
-
-        setData('modelLocationType', ModelLocationType.ObjectStorage);
-        if (decodedUri?.s3Fields) {
-          setData('modelLocationEndpoint', decodedUri.s3Fields.endpoint);
-          setData('modelLocationBucket', decodedUri.s3Fields.bucket);
-          setData('modelLocationRegion', decodedUri.s3Fields.region || '');
-          // Don't prefill the path since a new version will have a new path.
-        } else {
-          // We don't want an old model's location staying here if we changed models but have no location to prefill.
-          setData('modelLocationEndpoint', '');
-          setData('modelLocationBucket', '');
-          setData('modelLocationRegion', '');
-        }
-      } else {
+  // An explicitly cleared field is an edit too, even when its value matches the default.
+  const editedFields = React.useRef(new Set<keyof RegisterVersionFormData>());
+  const setField = React.useCallback<UpdateObjectAtPropAndValue<RegisterVersionFormData>>(
+    (key, value) => {
+      if (key === 'registeredModelId' && registeredModel && value !== registeredModel.id) {
+        editedFields.current.clear();
         setData('sourceModelFormat', '');
         setData('sourceModelFormatVersion', '');
         setData('modelLocationType', ModelLocationType.ObjectStorage);
         setData('modelLocationEndpoint', '');
         setData('modelLocationBucket', '');
         setData('modelLocationRegion', '');
+        setData('modelLocationPath', '');
+        setData('modelLocationURI', '');
+        setData('modelLocationS3AccessKeyId', '');
+        setData('modelLocationS3SecretAccessKey', '');
       }
+      editedFields.current.add(key);
+      setData(key, value);
+    },
+    [registeredModel, setData],
+  );
+
+  React.useEffect(() => {
+    if (!registeredModel || isLoadingVersionOrArtifact || !latestArtifact) {
+      return;
+    }
+
+    const prefill: UpdateObjectAtPropAndValue<RegisterVersionFormData> = (key, value) => {
+      if (!editedFields.current.has(key)) {
+        setData(key, value);
+      }
+    };
+    prefill('sourceModelFormat', latestArtifact.modelFormatName || '');
+    prefill('sourceModelFormatVersion', latestArtifact.modelFormatVersion || '');
+
+    const storage = latestArtifact.uri && uriToStorageFields(latestArtifact.uri)?.s3Fields;
+    if (storage) {
+      prefill('modelLocationEndpoint', storage.endpoint);
+      prefill('modelLocationBucket', storage.bucket);
+      prefill('modelLocationRegion', storage.region || '');
     }
   }, [registeredModel, isLoadingVersionOrArtifact, latestArtifact, setData]);
 
   return {
+    setField,
     loadedPrefillData: !isLoadingVersionOrArtifact,
     loadPrefillDataError: errorLoadingVersionOrArtifact,
     latestVersion,
