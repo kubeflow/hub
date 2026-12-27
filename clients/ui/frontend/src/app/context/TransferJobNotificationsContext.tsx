@@ -21,6 +21,10 @@ type WatchedJob = {
   displayParams: RegistrationToastMessagesParams;
 };
 
+type PendingJob = WatchedJob & {
+  fetchJob: ReturnType<typeof getModelTransferJobByName>;
+};
+
 type TransferJobNotificationsContextType = {
   watchJob: (job: WatchedJob) => void;
 };
@@ -45,81 +49,82 @@ export const TransferJobNotificationsProvider: React.FC<React.PropsWithChildren>
 
   const queryParams = useQueryParamNamespaces();
 
-  const watchedJobsRef = React.useRef<WatchedJob[]>([]);
+  const watchedJobsRef = React.useRef(new Map<string, PendingJob>());
   const [polling, setPolling] = React.useState(false);
 
-  const watchJob = React.useCallback((job: WatchedJob) => {
-    watchedJobsRef.current = [...watchedJobsRef.current, job];
-    setPolling(true);
-  }, []);
+  const watchJob = React.useCallback(
+    (job: WatchedJob) => {
+      // Keep the registry namespace that was selected when the transfer started.
+      const hostPath = `${URL_PREFIX}/api/${BFF_API_VERSION}/model_registry/${job.registryName}`;
+      const key = JSON.stringify([queryParams.namespace, hostPath, job.jobNamespace, job.jobName]);
+      if (!watchedJobsRef.current.has(key)) {
+        watchedJobsRef.current.set(key, {
+          ...job,
+          fetchJob: getModelTransferJobByName(hostPath, queryParams),
+        });
+        setPolling(true);
+      }
+    },
+    [queryParams],
+  );
 
   React.useEffect(() => {
     if (!polling) {
       return undefined;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const inFlight = new Set<string>();
+    const jobs = watchedJobsRef.current;
 
-    const pollJobs = async () => {
-      const jobs = watchedJobsRef.current;
-      if (jobs.length === 0) {
+    const pollJob = async (watched: PendingJob, key: string) => {
+      if (inFlight.has(key)) {
+        return;
+      }
+
+      inFlight.add(key);
+      let status: ModelTransferJobStatus;
+      try {
+        const job = await watched.fetchJob({ signal }, watched.jobNamespace, watched.jobName);
+        status = job.status;
+      } catch {
+        // Retry transient API failures on the next poll.
+        return;
+      } finally {
+        inFlight.delete(key);
+      }
+
+      if (signal.aborted || !TERMINAL_STATUSES.has(status)) {
+        return;
+      }
+
+      jobs.delete(key);
+      if (jobs.size === 0) {
         setPolling(false);
-        return;
       }
 
-      const resolvedNames: string[] = [];
-
-      await Promise.all(
-        jobs.map(async (watched) => {
-          const hostPath = `${URL_PREFIX}/api/${BFF_API_VERSION}/model_registry/${watched.registryName}`;
-          const fetchJob = getModelTransferJobByName(hostPath, queryParams);
-
-          try {
-            const job = await fetchJob({}, watched.jobNamespace, watched.jobName);
-            if (!TERMINAL_STATUSES.has(job.status)) {
-              return;
-            }
-
-            resolvedNames.push(watched.jobName);
-
-            if (job.status === ModelTransferJobStatus.COMPLETED) {
-              notificationRef.current.success(
-                REGISTRATION_TOAST_TITLES.REGISTER_AND_STORE_SUCCEEDED,
-                getRegisterAndStoreToastMessage(watched.displayParams),
-              );
-            } else if (job.status === ModelTransferJobStatus.FAILED) {
-              notificationRef.current.error(
-                REGISTRATION_TOAST_TITLES.REGISTER_AND_STORE_ERROR,
-                getRegisterAndStoreToastMessage(watched.displayParams),
-              );
-            }
-          } catch {
-            // API errors are transient; keep polling
-          }
-        }),
-      );
-
-      if (cancelled) {
-        return;
-      }
-
-      if (resolvedNames.length > 0) {
-        watchedJobsRef.current = watchedJobsRef.current.filter(
-          (j) => !resolvedNames.includes(j.jobName),
+      if (status === ModelTransferJobStatus.COMPLETED) {
+        notificationRef.current.success(
+          REGISTRATION_TOAST_TITLES.REGISTER_AND_STORE_SUCCEEDED,
+          getRegisterAndStoreToastMessage(watched.displayParams),
         );
-        if (watchedJobsRef.current.length === 0) {
-          setPolling(false);
-        }
+      } else if (status === ModelTransferJobStatus.FAILED) {
+        notificationRef.current.error(
+          REGISTRATION_TOAST_TITLES.REGISTER_AND_STORE_ERROR,
+          getRegisterAndStoreToastMessage(watched.displayParams),
+        );
       }
     };
 
+    const pollJobs = () => jobs.forEach(pollJob);
     pollJobs();
     const interval = setInterval(pollJobs, POLL_INTERVAL);
     return () => {
-      cancelled = true;
       clearInterval(interval);
+      controller.abort();
     };
-  }, [polling, queryParams]);
+  }, [polling]);
 
   const contextValue = React.useMemo(() => ({ watchJob }), [watchJob]);
 
