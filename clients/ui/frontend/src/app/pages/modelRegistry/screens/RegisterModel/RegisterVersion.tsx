@@ -57,9 +57,6 @@ const RegisterVersion: React.FC = () => {
     error: namespaceAccessError,
     cannotCheck: namespaceCannotCheck,
   } = useCheckNamespaceRegistryAccess(mrName, registryNamespace, formData.namespace);
-  const isSubmitDisabled =
-    isSubmitting ||
-    isRegisterVersionSubmitDisabled(formData, namespaceHasAccess, isNamespaceAccessLoading);
   const [submitError, setSubmitError] = React.useState<Error | undefined>(undefined);
   const [submittedVersionName, setSubmittedVersionName] = React.useState<string>('');
   const [registrationErrorType, setRegistrationErrorType] = React.useState<string | undefined>(
@@ -77,15 +74,21 @@ const RegisterVersion: React.FC = () => {
   const liveRegisteredModels = filterLiveModels(allRegisteredModels.items);
   const registeredModel = liveRegisteredModels.find(({ id }) => id === registeredModelId);
 
-  const { loadedPrefillData, loadPrefillDataError, latestVersion } =
+  const { loadedPrefillData, loadPrefillDataError, latestVersion, setField } =
     usePrefillRegisterVersionFields({
       registeredModel,
       setData,
     });
 
+  const isSubmitDisabled =
+    isSubmitting ||
+    !registeredModel ||
+    !loadedPrefillData ||
+    isRegisterVersionSubmitDisabled(formData, namespaceHasAccess, isNamespaceAccessLoading);
+
   const handleSubmit = async () => {
-    if (!registeredModel) {
-      return; // We shouldn't be able to hit this due to form validation
+    if (!registeredModel || isSubmitDisabled) {
+      return;
     }
     setIsSubmitting(true);
     setSubmitError(undefined);
@@ -186,7 +189,7 @@ const RegisterVersion: React.FC = () => {
               <RegisteredModelSelector
                 registeredModels={liveRegisteredModels}
                 registeredModelId={registeredModelId}
-                setRegisteredModelId={(id) => setData('registeredModelId', id)}
+                setRegisteredModelId={(id) => setField('registeredModelId', id)}
                 isDisabled={!!prefilledRegisteredModelId}
               />
             </FormGroup>
@@ -195,7 +198,7 @@ const RegisterVersion: React.FC = () => {
             <StackItem>
               <RegistrationCommonFormSections
                 formData={formData}
-                setData={setData}
+                setData={setField}
                 isFirstVersion={false}
                 latestVersion={latestVersion}
                 namespaceHasAccess={namespaceHasAccess}
