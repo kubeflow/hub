@@ -2,7 +2,11 @@ import * as React from 'react';
 import { SearchIcon } from '@patternfly/react-icons';
 import { ToolbarFilter, FilterState } from 'mod-arch-shared';
 import { ModelVersion, RegisteredModel } from '~/app/types';
-import { filterRegisteredModels, getTextValue } from '~/app/pages/modelRegistry/screens/utils';
+import {
+  filterRegisteredModels,
+  getTextValue,
+  indexModelVersions,
+} from '~/app/pages/modelRegistry/screens/utils';
 import EmptyModelRegistryState from '~/app/pages/modelRegistry/screens/components/EmptyModelRegistryState';
 import {
   ModelRegistryFilterDataType,
@@ -27,6 +31,7 @@ const RegisteredModelsArchiveListView: React.FC<RegisteredModelsArchiveListViewP
   const [filterValues, setFilterValues] = React.useState<FilterState<ModelRegistryFilterOptions>>(
     registeredModelsInitialFilterValues,
   );
+  const versionsByModel = React.useMemo(() => indexModelVersions(modelVersions), [modelVersions]);
 
   const onFilterChange = React.useCallback(
     (key: ModelRegistryFilterOptions, value: string | string[]) =>
@@ -50,7 +55,7 @@ const RegisteredModelsArchiveListView: React.FC<RegisteredModelsArchiveListViewP
 
   const filteredRegisteredModels = filterRegisteredModels(
     unfilteredRegisteredModels,
-    modelVersions,
+    versionsByModel,
     filterData,
   );
 
@@ -71,7 +76,7 @@ const RegisteredModelsArchiveListView: React.FC<RegisteredModelsArchiveListViewP
       refresh={refresh}
       clearFilters={onClearAllFilters}
       registeredModels={filteredRegisteredModels}
-      modelVersions={modelVersions}
+      versionsByModel={versionsByModel}
       toolbarContent={
         <ToolbarFilter
           filterConfig={registeredModelsFilterConfig}

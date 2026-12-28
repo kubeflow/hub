@@ -10,8 +10,12 @@ import {
   registerModelUrl,
 } from '~/app/pages/modelRegistry/screens/routeUtils';
 import EmptyModelRegistryState from '~/app/pages/modelRegistry/screens/components/EmptyModelRegistryState';
-import { filterRegisteredModels, getTextValue } from '~/app/pages/modelRegistry/screens/utils';
-import { filterArchiveModels, filterLiveModels } from '~/app/utils';
+import {
+  filterRegisteredModels,
+  getTextValue,
+  indexModelVersions,
+} from '~/app/pages/modelRegistry/screens/utils';
+import { filterArchiveModels, filterLiveModels, filterLiveVersions } from '~/app/utils';
 import {
   ModelRegistryFilterDataType,
   ModelRegistryFilterOptions,
@@ -37,6 +41,10 @@ const RegisteredModelListView: React.FC<RegisteredModelListViewProps> = ({
   const { preferredModelRegistry } = React.useContext(ModelRegistrySelectorContext);
   const [filterValues, setFilterValues] = React.useState<FilterState<ModelRegistryFilterOptions>>(
     registeredModelsInitialFilterValues,
+  );
+  const versionsByModel = React.useMemo(
+    () => indexModelVersions(filterLiveVersions(modelVersions)),
+    [modelVersions],
   );
   const unfilteredRegisteredModels = filterLiveModels(registeredModels);
   const archiveRegisteredModels = filterArchiveModels(registeredModels);
@@ -100,7 +108,7 @@ const RegisteredModelListView: React.FC<RegisteredModelListViewProps> = ({
 
   const filteredRegisteredModels = filterRegisteredModels(
     unfilteredRegisteredModels,
-    modelVersions,
+    versionsByModel,
     filterData,
   );
 
@@ -109,7 +117,7 @@ const RegisteredModelListView: React.FC<RegisteredModelListViewProps> = ({
       refresh={refresh}
       clearFilters={onClearAllFilters}
       registeredModels={filteredRegisteredModels}
-      modelVersions={modelVersions}
+      versionsByModel={versionsByModel}
       toolbarContent={
         <ToolbarFilter
           filterConfig={registeredModelsFilterConfig}
