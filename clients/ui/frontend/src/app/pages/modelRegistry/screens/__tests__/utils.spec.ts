@@ -23,6 +23,7 @@ import {
   mergeUpdatedProperty,
   mergeUpdatedLabels,
   filterRegisteredModels,
+  indexModelVersions,
   sortModelVersionsByCreateTime,
   isValidHttpUrl,
   getCustomPropString,
@@ -597,7 +598,21 @@ describe('filterModelVersions', () => {
   });
 });
 
+describe('indexModelVersions', () => {
+  it('groups by model and keeps the first version when creation times tie', () => {
+    const older = mockModelVersion({ id: '1', createTimeSinceEpoch: '9' });
+    const other = mockModelVersion({ id: '2', registeredModelId: '2' });
+    const newer = mockModelVersion({ id: '3', createTimeSinceEpoch: '10' });
+    const tied = mockModelVersion({ id: '4', createTimeSinceEpoch: '10' });
+
+    const byModel = indexModelVersions([older, other, newer, tied]);
+    expect(byModel.get('1')).toEqual({ versions: [older, newer, tied], latest: newer });
+    expect(byModel.get('2')).toEqual({ versions: [other], latest: other });
+  });
+});
+
 describe('filterRegisteredModels', () => {
+  const versionsByModel = indexModelVersions([]);
   const registeredModels: RegisteredModel[] = [
     mockRegisteredModel({ name: 'Test 1', state: ModelState.ARCHIVED, owner: 'Alice' }),
     mockRegisteredModel({
@@ -611,7 +626,7 @@ describe('filterRegisteredModels', () => {
   ];
 
   test('filters by name', () => {
-    const filtered = filterRegisteredModels(registeredModels, [], {
+    const filtered = filterRegisteredModels(registeredModels, versionsByModel, {
       Keyword: 'Test 1',
       Owner: '',
     } satisfies ModelRegistryFilterDataType);
@@ -619,7 +634,7 @@ describe('filterRegisteredModels', () => {
   });
 
   test('filters by description', () => {
-    const filtered = filterRegisteredModels(registeredModels, [], {
+    const filtered = filterRegisteredModels(registeredModels, versionsByModel, {
       Keyword: 'Description2',
       Owner: '',
     } satisfies ModelRegistryFilterDataType);
@@ -627,7 +642,7 @@ describe('filterRegisteredModels', () => {
   });
 
   test('filters by owner', () => {
-    const filtered = filterRegisteredModels(registeredModels, [], {
+    const filtered = filterRegisteredModels(registeredModels, versionsByModel, {
       Keyword: '',
       Owner: 'Alice',
     } satisfies ModelRegistryFilterDataType);
@@ -635,7 +650,7 @@ describe('filterRegisteredModels', () => {
   });
 
   test('filters by keyword and owner', () => {
-    const filtered = filterRegisteredModels(registeredModels, [], {
+    const filtered = filterRegisteredModels(registeredModels, versionsByModel, {
       Keyword: 'Test 1',
       Owner: 'Alice',
     } satisfies ModelRegistryFilterDataType);
@@ -643,7 +658,7 @@ describe('filterRegisteredModels', () => {
   });
 
   test('does not filter when search is empty', () => {
-    const filtered = filterRegisteredModels(registeredModels, [], {
+    const filtered = filterRegisteredModels(registeredModels, versionsByModel, {
       Keyword: '',
       Owner: '',
     } satisfies ModelRegistryFilterDataType);
@@ -651,7 +666,7 @@ describe('filterRegisteredModels', () => {
   });
 
   test('does not filter when keyword is correct but owner is incorrect', () => {
-    const filtered = filterRegisteredModels(registeredModels, [], {
+    const filtered = filterRegisteredModels(registeredModels, versionsByModel, {
       Keyword: 'Test 1',
       Owner: 'Bob',
     } satisfies ModelRegistryFilterDataType);
@@ -659,7 +674,7 @@ describe('filterRegisteredModels', () => {
   });
 
   test('does not filter when keyword is incorrect but owner is correct', () => {
-    const filtered = filterRegisteredModels(registeredModels, [], {
+    const filtered = filterRegisteredModels(registeredModels, versionsByModel, {
       Keyword: 'Test 6',
       Owner: 'Alice',
     } satisfies ModelRegistryFilterDataType);

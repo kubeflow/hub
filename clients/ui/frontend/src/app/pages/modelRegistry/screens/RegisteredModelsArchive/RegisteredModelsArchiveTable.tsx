@@ -1,21 +1,21 @@
 import * as React from 'react';
 import { Table, DashboardEmptyTableView } from 'mod-arch-shared';
-import { ModelVersion, RegisteredModel } from '~/app/types';
+import { RegisteredModel } from '~/app/types';
 import { rmColumns } from '~/app/pages/modelRegistry/screens/RegisteredModels/RegisteredModelsTableColumns';
 import RegisteredModelTableRow from '~/app/pages/modelRegistry/screens/RegisteredModels/RegisteredModelTableRow';
-import { getLatestVersionForRegisteredModel } from '~/app/pages/modelRegistry/screens/utils';
+import { VersionsByModel } from '~/app/pages/modelRegistry/screens/utils';
 
 type RegisteredModelsArchiveTableProps = {
   clearFilters: () => void;
   registeredModels: RegisteredModel[];
-  modelVersions: ModelVersion[];
+  versionsByModel: VersionsByModel;
   refresh: () => void;
 } & Partial<Pick<React.ComponentProps<typeof Table>, 'toolbarContent'>>;
 
 const RegisteredModelsArchiveTable: React.FC<RegisteredModelsArchiveTableProps> = ({
   clearFilters,
   registeredModels,
-  modelVersions,
+  versionsByModel,
   toolbarContent,
   refresh,
 }) => (
@@ -32,7 +32,7 @@ const RegisteredModelsArchiveTable: React.FC<RegisteredModelsArchiveTableProps> 
       <RegisteredModelTableRow
         key={rm.name}
         registeredModel={rm}
-        latestModelVersion={getLatestVersionForRegisteredModel(modelVersions, rm.id)}
+        latestModelVersion={versionsByModel.get(rm.id)?.latest}
         isArchiveRow
         refresh={refresh}
       />

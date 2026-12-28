@@ -11,7 +11,6 @@ import {
   RegisteredModel,
 } from '~/app/types';
 import { COMPANY_URI } from '~/app/utilities/const';
-import { getLastCreatedItem } from '~/app/utils';
 import {
   ModelRegistryFilterDataType,
   ModelRegistryVersionsFilterDataType,
@@ -234,36 +233,43 @@ export const sortModelVersionsByCreateTime = (registeredModels: ModelVersion[]):
     return new Date(second).getTime() - new Date(first).getTime();
   });
 
+export type VersionsByModel = Map<string, { versions: ModelVersion[]; latest: ModelVersion }>;
+
+export const indexModelVersions = (modelVersions: ModelVersion[]): VersionsByModel => {
+  const byModel: VersionsByModel = new Map();
+  for (const version of modelVersions) {
+    const entry = byModel.get(version.registeredModelId);
+    if (!entry) {
+      byModel.set(version.registeredModelId, { versions: [version], latest: version });
+    } else {
+      entry.versions.push(version);
+      if (Number(version.createTimeSinceEpoch) > Number(entry.latest.createTimeSinceEpoch)) {
+        entry.latest = version;
+      }
+    }
+  }
+  return byModel;
+};
+
 export const filterRegisteredModels = (
   unfilteredRegisteredModels: RegisteredModel[],
-  unfilteredModelVersions: ModelVersion[],
+  versionsByModel: VersionsByModel,
   filterData: ModelRegistryFilterDataType,
 ): RegisteredModel[] => {
   const keywordFilter = filterData.Keyword?.toLowerCase();
   const ownerFilter = filterData.Owner?.toLowerCase();
 
   return unfilteredRegisteredModels.filter((rm: RegisteredModel) => {
-    if (!keywordFilter && !ownerFilter) {
-      return true;
-    }
-    const modelVersions = unfilteredModelVersions.filter((mv) => mv.registeredModelId === rm.id);
-    const doesNotMatchModel =
-      keywordFilter &&
-      !(
-        rm.name.toLowerCase().includes(keywordFilter) ||
-        (rm.description && rm.description.toLowerCase().includes(keywordFilter)) ||
-        getLabels(rm.customProperties).some((label) => label.toLowerCase().includes(keywordFilter))
-      );
-
-    const doesNotMatchVersions =
-      keywordFilter &&
-      !modelVersions.some((mv: ModelVersion) => isMatchVersionKeyword(mv, keywordFilter));
-
-    if (doesNotMatchModel && doesNotMatchVersions) {
+    if (ownerFilter && !rm.owner?.toLowerCase().includes(ownerFilter)) {
       return false;
     }
-
-    return !ownerFilter || rm.owner?.toLowerCase().includes(ownerFilter);
+    return (
+      !keywordFilter ||
+      rm.name.toLowerCase().includes(keywordFilter) ||
+      rm.description?.toLowerCase().includes(keywordFilter) ||
+      getLabels(rm.customProperties).some((label) => label.toLowerCase().includes(keywordFilter)) ||
+      versionsByModel.get(rm.id)?.versions.some((mv) => isMatchVersionKeyword(mv, keywordFilter))
+    );
   });
 };
 
@@ -288,15 +294,6 @@ export const isValidHttpUrl = (value: string): boolean => {
 };
 
 export const isCompanyUri = (uri: string): boolean => uri.startsWith(`${COMPANY_URI}/`);
-
-export const getLatestVersionForRegisteredModel = (
-  modelVersions: ModelVersion[],
-  rmId: string,
-): ModelVersion | undefined => {
-  const filteredVersions = modelVersions.filter((mv) => mv.registeredModelId === rmId);
-  const latestVersion = getLastCreatedItem(filteredVersions);
-  return latestVersion;
-};
 
 const isDeploymentResource = (entry: string): boolean =>
   DEPLOYMENT_RESOURCE_PREFIXES.some((prefix) => entry.toLowerCase().startsWith(prefix));
