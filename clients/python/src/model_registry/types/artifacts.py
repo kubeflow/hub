@@ -472,7 +472,11 @@ class Parameter(Artifact):
         assert source.parameter_type
         value = source.value
         if source.parameter_type is ParameterType.NUMBER:
-            value = float(value)  # type: ignore[assignment,arg-type]
+            # The wire value is a string. Going through float can change a 64-bit seed.
+            try:
+                value = int(value)  # type: ignore[assignment,arg-type]
+            except ValueError:
+                value = float(value)  # type: ignore[assignment,arg-type]
         elif source.parameter_type is ParameterType.BOOLEAN:
             value = str(value).lower() == "true"  # type: ignore[assignment]
         elif source.parameter_type is ParameterType.OBJECT:
