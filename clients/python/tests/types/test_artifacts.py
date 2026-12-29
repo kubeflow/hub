@@ -51,3 +51,17 @@ def test_metric_without_step_from_server():
     from_server = MetricBaseModel.from_dict({"name": "loss", "value": 0.25})
     assert from_server is not None
     assert Metric.from_basemodel(from_server).step == 0
+
+
+@pytest.mark.parametrize("seed", [9223372036854775807, -9007199254740993])
+def test_parameter_integer_seed_round_trip(seed):
+    param = Parameter(name="seed", value=seed, parameter_type=ParameterType.NUMBER)
+    for sent in (param.create(), param.update(), param.as_basemodel()):
+        assert sent.value == str(seed)
+        stored = ParameterBaseModel(name="seed", value=sent.value, parameterType=ParameterType.NUMBER)
+        assert Parameter.from_basemodel(stored).value == seed
+
+
+def test_parameter_number_with_exponent():
+    stored = ParameterBaseModel(name="lr", value="1e-4", parameterType=ParameterType.NUMBER)
+    assert Parameter.from_basemodel(stored).value == 0.0001
