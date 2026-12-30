@@ -298,6 +298,7 @@ class S3Params:
     multipart_threshold: int = 1024 * 1024
     multipart_chunksize: int = 1024 * 1024
     max_pool_connections: int = 10
+    session_token: str | None = field(default=None, repr=False)
 
 
 # A dict mapping backend names to their definitions
@@ -448,6 +449,7 @@ def _s3_creds(
     access_key_id: str | None = None,
     secret_access_key: str | None = None,
     region: str | None = None,
+    session_token: str | None = None,
 ):
     """Internal method to return mix and matched S3 credentials based on presence.
 
@@ -456,17 +458,23 @@ def _s3_creds(
         access_key_id: The S3 compatible object storage access key ID.
         secret_access_key: The S3 compatible object storage secret access key.
         region: The region name for the S3 object storage.
+        session_token: The session token for temporary credentials. Only read from the environment
+            when the access key pair is read from there too.
 
     Raises:
         ValueError if the required values are None.
 
     Returns:
-        tuple(endpoint, access_key_id, secret_access_key, region)
+        tuple(endpoint, access_key_id, secret_access_key, region, session_token)
     """
     aws_s3_endpoint = os.getenv("AWS_S3_ENDPOINT")
     aws_access_key_id = os.getenv("AWS_ACCESS_KEY_ID")
     aws_secret_access_key = os.getenv("AWS_SECRET_ACCESS_KEY")
     aws_default_region = os.getenv("AWS_DEFAULT_REGION")
+
+    # A session token belongs to one key pair, so don't mix the environment's token with keys passed as parameters
+    if not (session_token or access_key_id or secret_access_key):
+        session_token = os.getenv("AWS_SESSION_TOKEN")
 
     # Set values to parameter values or environment values
     endpoint_url = endpoint_url or aws_s3_endpoint
@@ -487,7 +495,7 @@ def _s3_creds(
             """
         raise ValueError(msg)
 
-    return endpoint_url, access_key_id, secret_access_key, region
+    return endpoint_url, access_key_id, secret_access_key, region, session_token
 
 
 def _upload_to_s3(  # noqa: C901
@@ -549,6 +557,7 @@ def _connect_to_s3(
     multipart_threshold: int | None = None,
     multipart_chunksize: int | None = None,
     max_pool_connections: int | None = None,
+    session_token: str | None = None,
 ) -> tuple[BaseClient, TransferConfig]:
     """Internal method to connect to Boto3 Client.
 
@@ -560,6 +569,7 @@ def _connect_to_s3(
         multipart_threshold: The threshold for multipart uploads.
         multipart_chunksize: The size of chunks for multipart uploads.
         max_pool_connections: The maximum number of connections in the pool.
+        session_token: The session token for temporary credentials.
 
     Returns:
         tuple(client, config): A tuple of the Boto3 client and the TransferConfig.
@@ -597,6 +607,7 @@ def _connect_to_s3(
         endpoint_url=endpoint_url,
         aws_access_key_id=access_key_id,
         aws_secret_access_key=secret_access_key,
+        aws_session_token=session_token,
         region_name=region,
         config=config,
     ), transfer_config
