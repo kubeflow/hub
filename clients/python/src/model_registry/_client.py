@@ -189,7 +189,8 @@ class ModelRegistry:
                 DEFAULT_K8S_SA_TOKEN_PATH,
             )
         try:
-            return Path(sa_token_path).read_text()
+            # A trailing newline is not a valid HTTP header value.
+            return Path(sa_token_path).read_text().strip()
         except OSError as exc:
             msg = f"Unable read user token from {sa_token_path!r}"
             if user_provided:
