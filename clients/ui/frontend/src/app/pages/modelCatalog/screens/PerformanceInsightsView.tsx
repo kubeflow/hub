@@ -23,14 +23,13 @@ import { usePaginatedCatalogPerformanceArtifacts } from '~/app/hooks/modelCatalo
 import {
   ModelCatalogNumberFilterKey,
   ModelCatalogStringFilterKey,
-  DEFAULT_PERFORMANCE_FILTERS_QUERY_NAME,
   parseLatencyFilterKey,
 } from '~/concepts/modelCatalog/const';
 import {
   decodeParams,
   getActiveLatencyFieldName,
 } from '~/app/pages/modelCatalog/utils/modelCatalogUtils';
-import { getDefaultFiltersFromNamedQuery } from '~/app/pages/modelCatalog/utils/performanceFilterUtils';
+import { getDefaultPerformanceFilters } from '~/app/pages/modelCatalog/utils/performanceFilterUtils';
 import TensorTypeComparisonCard from './TensorTypeComparisonCard';
 
 const HARDWARE_CONFIG_PAGE_SIZE = 20;
@@ -65,8 +64,7 @@ const PerformanceInsightsView: React.FC<PerformanceInsightsViewProps> = ({ model
 
     // If no performance filters are set, apply defaults
     if (!hasUseCaseValue && !hasRpsValue && !hasLatencyValue) {
-      const defaultQuery = filterOptions.namedQueries[DEFAULT_PERFORMANCE_FILTERS_QUERY_NAME];
-      const defaults = getDefaultFiltersFromNamedQuery(filterOptions, defaultQuery);
+      const defaults = getDefaultPerformanceFilters(filterOptions);
       setFilters((prev) => {
         const next = { ...prev };
         Object.entries(defaults).forEach(([filterKey, value]) => {
