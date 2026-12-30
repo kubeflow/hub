@@ -672,6 +672,7 @@ class ModelRegistry:
         multipart_threshold: int = 1024 * 1024,
         multipart_chunksize: int = 1024 * 1024,
         max_pool_connections: int = 10,
+        session_token: str | None = None,
     ) -> str:
         """Saves a model to an S3 compatible storage.
 
@@ -689,6 +690,8 @@ class ModelRegistry:
             multipart_threshold: The threshold for multipart uploads.
             multipart_chunksize: The size of chunks for multipart uploads.
             max_pool_connections: The maximum number of connections in the pool.
+            session_token: The session token for temporary credentials. Defaults to AWS_SESSION_TOKEN when the
+                access key pair is also read from the environment.
 
         Returns:
             The S3 URI to the uploaded files.
@@ -697,8 +700,8 @@ class ModelRegistry:
             StoreError: If there was an issue uploading to S3.
         """
         # Get mixed credentials
-        endpoint_url, access_key_id, secret_access_key, region = _s3_creds(
-            endpoint_url, access_key_id, secret_access_key, region
+        endpoint_url, access_key_id, secret_access_key, region, session_token = _s3_creds(
+            endpoint_url, access_key_id, secret_access_key, region, session_token
         )
 
         s3, transfer_config = _connect_to_s3(
@@ -709,6 +712,7 @@ class ModelRegistry:
             multipart_threshold=multipart_threshold,
             multipart_chunksize=multipart_chunksize,
             max_pool_connections=max_pool_connections,
+            session_token=session_token,
         )
         return _upload_to_s3(
             path=path,

@@ -1371,3 +1371,30 @@ def test_save_to_s3_passes_region_to_client(monkeypatch, mocker, mock_get_regist
     )
 
     assert upload.call_args.kwargs["s3"].meta.region_name == "eu-west-1"
+
+
+@pytest.mark.parametrize(
+    ("creds", "expected"),
+    [
+        ({}, "env-token"),
+        ({"access_key_id": "key", "secret_access_key": "secret", "session_token": "param-token"}, "param-token"),
+        # the environment's token doesn't belong to keys passed as parameters
+        ({"access_key_id": "key", "secret_access_key": "secret"}, None),
+    ],
+)
+def test_save_to_s3_passes_session_token_to_client(
+    monkeypatch, mocker, mock_get_registered_models, tmp_path, creds, expected
+):
+    pytest.importorskip("boto3")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "env-key")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "env-secret")
+    monkeypatch.setenv("AWS_SESSION_TOKEN", "env-token")
+    connect = mocker.patch("boto3.client")
+    mocker.patch("model_registry._client._upload_to_s3", return_value="s3://bucket/models")
+    client = ModelRegistry(server_address="http://localhost", author="test_author")
+
+    client.save_to_s3(
+        path=str(tmp_path), bucket_name="bucket", s3_prefix="models", endpoint_url="http://minio:9000", **creds
+    )
+
+    assert connect.call_args.kwargs["aws_session_token"] == expected
