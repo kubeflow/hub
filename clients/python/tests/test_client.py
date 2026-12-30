@@ -1231,6 +1231,16 @@ def test_user_token_from_envvar(monkeypatch, mock_get_registered_models):
     os.unlink(token_file_path)
 
 
+def test_user_token_file_trailing_newline_is_stripped(monkeypatch, mock_get_registered_models, tmp_path):
+    token_file = tmp_path / "token"
+    token_file.write_text("test-token\n")
+    monkeypatch.setenv("KF_PIPELINES_SA_TOKEN_PATH", str(token_file))
+
+    client = ModelRegistry(server_address="http://localhost:8080", author="test_author")
+
+    assert client._api.config.access_token == "test-token"  # noqa: S105
+
+
 def test_user_token_from_k8s_file(monkeypatch, mock_get_registered_models):
     """Test for user not providing explicitly user_token,
     reading user token from Kubernetes service account token file."""
