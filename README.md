@@ -52,7 +52,7 @@ The project was formerly known as Model Registry.
 - protoc v24.3 - [Protocol Buffers v24.3 Release](https://github.com/protocolbuffers/protobuf/releases/tag/v24.3)
 - npm >= 10.2.0 - [Installing Node.js and npm](https://docs.npmjs.com/downloading-and-installing-node-js-and-npm)
 - Java >= 11.0
-- python 3.9
+- python >= 3.10
 
 ## OpenAPI Proxy Server
 
