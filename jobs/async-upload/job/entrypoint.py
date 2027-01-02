@@ -4,12 +4,14 @@ import logging
 import os
 
 from model_registry.signing import Signer
+from model_registry.types import ArtifactState
 
 from job.upload import perform_upload
 from .config import get_config
 from .mr_client import (
     validate_and_get_model_registry_client,
     set_artifact_pending,
+    restore_artifact_state,
     update_model_artifact_uri,
     create_model_and_artifact,
     create_version_and_artifact,
@@ -111,6 +113,7 @@ async def main() -> None:
     Validates source and destination credentials before proceeding.
     """
     logger.info("🚀 Starting async upload job...")
+    previous_state: ArtifactState | None = None
     try:
         try:
             config = get_config()
@@ -137,7 +140,7 @@ async def main() -> None:
 
         if isinstance(intent, UpdateArtifactIntent):
             logger.info("📋 Processing update_artifact intent")
-            await set_artifact_pending(client, intent.artifact_id)
+            previous_state = await set_artifact_pending(client, intent.artifact_id)
             perform_download(config)
 
             job.sign_model(config.storage.path)
@@ -197,6 +200,11 @@ async def main() -> None:
         if entity_ids:
             write_success_result(entity_ids, intent.intent_type)
     except BaseException as e:
+        if previous_state is not None:
+            try:
+                await restore_artifact_state(client, intent.artifact_id, previous_state)
+            except Exception:
+                logger.exception("Failed to restore artifact state")
         record_error(e)
         raise
     else:

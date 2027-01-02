@@ -31,9 +31,9 @@ def validate_and_get_model_registry_client(config: RegistryConfig) -> ModelRegis
     return ModelRegistry(**config.model_dump())
 
 
-async def set_artifact_pending(client: ModelRegistry, artifact_id: str) -> None:
+async def set_artifact_pending(client: ModelRegistry, artifact_id: str) -> ArtifactState:
     """
-    Sets the model artifact to pending.
+    Sets the model artifact to pending and returns its previous state.
     """
     logger.debug("🔍 Setting artifact to pending: %s", artifact_id)
     artifact = await client._api.get_model_artifact_by_id(artifact_id)
@@ -41,9 +41,26 @@ async def set_artifact_pending(client: ModelRegistry, artifact_id: str) -> None:
     if artifact is None:
         raise ValueError(f"Artifact {artifact_id} not found")
 
+    previous_state = artifact.state
     artifact.state = ArtifactState.PENDING
     await client._api.upsert_model_artifact(artifact)
     logger.debug("✅ Artifact set to pending: %s", artifact_id)
+    return previous_state
+
+
+async def restore_artifact_state(client: ModelRegistry, artifact_id: str, state: ArtifactState) -> None:
+    """
+    Restores the model artifact to the given state.
+    """
+    logger.debug("🔍 Restoring artifact state to %s: %s", state, artifact_id)
+    artifact = await client._api.get_model_artifact_by_id(artifact_id)
+
+    if artifact is None:
+        raise ValueError(f"Artifact {artifact_id} not found")
+
+    artifact.state = state
+    await client._api.upsert_model_artifact(artifact)
+    logger.debug("✅ Artifact state restored: %s", artifact_id)
 
 
 async def validate_create_model_intent(client: ModelRegistry, metadata: ConfigMapMetadata) -> None:
