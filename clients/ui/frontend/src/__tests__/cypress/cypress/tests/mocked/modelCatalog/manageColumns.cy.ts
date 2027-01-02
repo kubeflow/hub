@@ -94,11 +94,8 @@ describe('Manage Columns Modal', () => {
   });
 
   describe('Horizontal Scroll', () => {
-    it('should scroll the table to the last column in the MUI theme when all columns are selected', () => {
+    it('should scroll the table to the last column when all columns are selected', () => {
       navigateToPerformanceInsights();
-      // Cypress runs the PatternFly build. The MUI styles are part of it and apply with this class.
-      cy.get('html').invoke('addClass', 'mui-theme');
-
       modelCatalog.openManageColumnsModal();
       modelCatalog.findManageColumnsModal().find('input[type="checkbox"]').check();
       modelCatalog.findManageColumnsUpdateButton().click();
