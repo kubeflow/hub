@@ -3,7 +3,10 @@ import aiohttp
 from model_registry import ModelRegistry
 from model_registry.exceptions import StoreError
 import pytest
+from model_registry.types import ArtifactState
 from job.mr_client import (
+    restore_artifact_state,
+    set_artifact_pending,
     validate_and_get_model_registry_client,
     validate_create_model_intent,
     validate_create_version_intent,
@@ -296,3 +299,45 @@ async def test_validate_create_version_intent_missing_metadata(mr_client):
     # Either Pydantic validation error or our custom validation error is acceptable
     assert ("name" in str(exc_info.value).lower() or 
             "ModelVersion name is required" in str(exc_info.value))
+
+
+class FakeArtifact:
+    def __init__(self, state):
+        self.state = state
+
+
+class FakeApi:
+    def __init__(self, artifact):
+        self.artifact = artifact
+
+    async def get_model_artifact_by_id(self, artifact_id):
+        return self.artifact
+
+    async def upsert_model_artifact(self, artifact):
+        self.artifact = artifact
+
+
+class FakeClient:
+    def __init__(self, artifact):
+        self._api = FakeApi(artifact)
+
+
+@pytest.mark.asyncio
+async def test_set_artifact_pending_returns_previous_state():
+    artifact = FakeArtifact(ArtifactState.LIVE)
+    client = FakeClient(artifact)
+
+    previous_state = await set_artifact_pending(client, "artifact-123")
+
+    assert previous_state == ArtifactState.LIVE
+    assert artifact.state == ArtifactState.PENDING
+
+
+@pytest.mark.asyncio
+async def test_restore_artifact_state():
+    artifact = FakeArtifact(ArtifactState.PENDING)
+    client = FakeClient(artifact)
+
+    await restore_artifact_state(client, "artifact-123", ArtifactState.LIVE)
+
+    assert artifact.state == ArtifactState.LIVE
