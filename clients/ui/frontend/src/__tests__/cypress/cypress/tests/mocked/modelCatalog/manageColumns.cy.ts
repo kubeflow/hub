@@ -93,6 +93,20 @@ describe('Manage Columns Modal', () => {
     });
   });
 
+  describe('Horizontal Scroll', () => {
+    it('should scroll the table to the last column when all columns are selected', () => {
+      navigateToPerformanceInsights();
+      modelCatalog.openManageColumnsModal();
+      modelCatalog.findManageColumnsModal().find('input[type="checkbox"]').check();
+      modelCatalog.findManageColumnsUpdateButton().click();
+
+      modelCatalog.findHardwareConfigurationTableHeaders().last().should('not.be.visible');
+      modelCatalog.findHardwareConfigurationTable().parent().scrollTo('right');
+      modelCatalog.findHardwareConfigurationTableHeaders().last().should('be.visible');
+      modelCatalog.findHardwareConfigurationTableHeaders().first().should('be.visible');
+    });
+  });
+
   describe('Latency Filter Interaction with Column Visibility', () => {
     it('should update visible columns when latency filter is applied', () => {
       navigateWithPerformanceView();

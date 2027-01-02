@@ -3,3 +3,9 @@ body,
 #root {
   height: 100%;
 }
+
+/* The MUI theme (mod-arch-kubeflow) sets overflow: visible on this container. Without
+   min-width: 0, a wide table stretches the whole page instead of scrolling in its own box. */
+.mui-theme .pf-v6-c-page__main-container {
+  min-width: 0;
+}
